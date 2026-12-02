@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { get, set, del } from "idb-keyval";
 import {
   LogFile,
@@ -14,6 +14,22 @@ import { ListView } from "@/components/ListView";
 import { EditorModal } from "@/components/EditorModal";
 import { Theme, getThemeColors } from "@/lib/theme";
 import {
+  TtsVoiceOption,
+  LOCAL_EDGE_VOICE_IDS,
+  LOCAL_EDGE_VOICE_OPTIONS,
+  LOCAL_EDGE_PRESETS,
+  LocalEdgeTtsHealthResult,
+  isLocalEdgeVoice,
+  checkLocalEdgeTtsHealth,
+  formatEdgeTtsRate,
+  formatEdgeTtsPitch,
+  playLocalEdgeTtsQueue,
+  stopLocalEdgeTts,
+  updateLocalEdgeTtsVolume,
+  isLocalEdgeTtsPlaying,
+  subscribeLocalEdgeTtsState,
+} from "@/src/localEdgeTts";
+import {
   Settings2,
   X,
   ChevronDown,
@@ -23,7 +39,60 @@ import {
   Maximize,
   Minimize,
   Check,
+  Play,
+  Square,
+  RefreshCw,
 } from "lucide-react";
+
+const LOCAL_EDGE_PRESET_KEY = "lv_tts_local_edge_preset_v1";
+
+const extractBrowserVoiceOptions = (): TtsVoiceOption[] => {
+  if (typeof window === "undefined" || !window.speechSynthesis) return [];
+  const voices = window.speechSynthesis.getVoices();
+  const jpVoices = voices.filter((v) => {
+    const lang = (v.lang || "").toLowerCase();
+    if (!lang.startsWith("ja")) return false;
+    const lower = v.name.toLowerCase();
+    if (
+      lower.includes("ayumi") ||
+      v.name.includes("あゆみ") ||
+      lower.includes("sayaka") ||
+      v.name.includes("さやか")
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const rank = (name: string) => {
+    const lower = name.toLowerCase();
+    if (lower.includes("ichiro") || name.includes("一郎")) return 0;
+    if (lower.includes("haruka") || name.includes("遥")) return 1;
+    if (lower.includes("nanami") || name.includes("七海")) return 2;
+    if (lower.includes("keita") || name.includes("啓太")) return 3;
+    return 4;
+  };
+
+  return [...jpVoices]
+    .sort((a, b) => rank(a.name) - rank(b.name))
+    .map((v) => {
+      const lower = v.name.toLowerCase();
+      let shortLabel = v.name;
+      if (lower.includes("ichiro") || v.name.includes("一郎")) shortLabel = "一郎";
+      else if (lower.includes("haruka") || v.name.includes("遥")) shortLabel = "遥";
+      else if (lower.includes("nanami") || v.name.includes("七海")) shortLabel = "Edge七海";
+      else if (lower.includes("keita") || v.name.includes("啓太")) shortLabel = "Edge啓太";
+      else shortLabel = v.name.replace(/Microsoft\s*/i, "").trim();
+
+      return {
+        id: v.name,
+        label: v.name,
+        shortLabel,
+        isLocalEdge: false,
+        lang: v.lang,
+      };
+    });
+};
 
 const FONT_OPTIONS = [
   { label: "DEFAULT SANS", value: "ui-sans-serif, system-ui, sans-serif" },
@@ -157,46 +226,54 @@ export default function App() {
   const [monthWatermarkOffsetY, setMonthWatermarkOffsetY] = useState<number>(-15);
 
   // Audio Settings
-  const [speechVoice, setSpeechVoice] = useState<string>("Ichiro");
-  const [speechRate, setSpeechRate] = useState<number>(2.0);
-  const [speechVolume, setSpeechVolume] = useState<number>(1.0);
-  const [speechPitch, setSpeechPitch] = useState<number>(1.0);
-  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [browserVoiceOptions, setBrowserVoiceOptions] = useState<TtsVoiceOption[]>([]);
+  const [speechVoice, setSpeechVoice] = useState<string>(LOCAL_EDGE_VOICE_IDS.NANAMI);
+  const [speechRate, setSpeechRate] = useState<number>(
+    LOCAL_EDGE_PRESETS[LOCAL_EDGE_VOICE_IDS.NANAMI].rate,
+  );
+  const [speechVolume, setSpeechVolume] = useState<number>(
+    LOCAL_EDGE_PRESETS[LOCAL_EDGE_VOICE_IDS.NANAMI].volume,
+  );
+  const [speechPitch, setSpeechPitch] = useState<number>(
+    LOCAL_EDGE_PRESETS[LOCAL_EDGE_VOICE_IDS.NANAMI].pitch,
+  );
+  const [voiceRates, setVoiceRates] = useState<Record<string, number>>({
+    [LOCAL_EDGE_VOICE_IDS.NANAMI]: LOCAL_EDGE_PRESETS[LOCAL_EDGE_VOICE_IDS.NANAMI].rate,
+    [LOCAL_EDGE_VOICE_IDS.KEITA]: LOCAL_EDGE_PRESETS[LOCAL_EDGE_VOICE_IDS.KEITA].rate,
+  });
+  const [voicePitches, setVoicePitches] = useState<Record<string, number>>({
+    [LOCAL_EDGE_VOICE_IDS.NANAMI]: LOCAL_EDGE_PRESETS[LOCAL_EDGE_VOICE_IDS.NANAMI].pitch,
+    [LOCAL_EDGE_VOICE_IDS.KEITA]: LOCAL_EDGE_PRESETS[LOCAL_EDGE_VOICE_IDS.KEITA].pitch,
+  });
+  const [voiceVolumes, setVoiceVolumes] = useState<Record<string, number>>({
+    [LOCAL_EDGE_VOICE_IDS.NANAMI]: LOCAL_EDGE_PRESETS[LOCAL_EDGE_VOICE_IDS.NANAMI].volume,
+    [LOCAL_EDGE_VOICE_IDS.KEITA]: LOCAL_EDGE_PRESETS[LOCAL_EDGE_VOICE_IDS.KEITA].volume,
+  });
+  const [edgeHealth, setEdgeHealth] = useState<LocalEdgeTtsHealthResult | null>(null);
+  const [isCheckingEdgeHealth, setIsCheckingEdgeHealth] = useState(false);
+  const [isAudioTesting, setIsAudioTesting] = useState(false);
 
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.speechSynthesis) return;
-    const updateVoices = () => {
-      const allVoices = window.speechSynthesis.getVoices();
-      const jaVoices = allVoices.filter((v) => v.lang.startsWith("ja"));
-      setAvailableVoices(jaVoices);
+  const ttsVoices = useMemo<TtsVoiceOption[]>(
+    () => [...LOCAL_EDGE_VOICE_OPTIONS, ...browserVoiceOptions],
+    [browserVoiceOptions],
+  );
 
-      // Auto-migrate simple names to full browser voice names
-      if (jaVoices.length > 0) {
-        setSpeechVoice((currentVoice) => {
-          if (jaVoices.some((v) => v.name === currentVoice)) {
-            return currentVoice;
-          }
-          const match = jaVoices.find((v) => {
-            const name = v.name.toLowerCase();
-            if (currentVoice === "Ichiro" && (name.includes("ichiro") || name.includes("一朗"))) return true;
-            if (currentVoice === "Haruka" && (name.includes("haruka") || name.includes("はるか") || name.includes("遥"))) return true;
-            if (currentVoice === "Ayumi" && (name.includes("ayumi") || name.includes("歩"))) return true;
-            if (currentVoice === "Ayaka" && (name.includes("ayaka") || name.includes("彩香"))) return true;
-            return false;
-          });
-          if (match) {
-            return match.name;
-          }
-          return currentVoice;
-        });
-      }
-    };
-    updateVoices();
-    window.speechSynthesis.onvoiceschanged = updateVoices;
-    return () => {
-      window.speechSynthesis.onvoiceschanged = null;
-    };
-  }, []);
+  const currentVoiceOption = useMemo(() => {
+    return (
+      ttsVoices.find((v) => v.id === speechVoice) ||
+      ttsVoices.find((v) => v.id.includes(speechVoice)) ||
+      null
+    );
+  }, [ttsVoices, speechVoice]);
+
+  const currentVoiceShortLabel = useMemo(() => {
+    if (currentVoiceOption) return currentVoiceOption.shortLabel;
+    if (speechVoice === LOCAL_EDGE_VOICE_IDS.NANAMI) return "七海";
+    if (speechVoice === LOCAL_EDGE_VOICE_IDS.KEITA) return "啓太";
+    if (speechVoice.toLowerCase().includes("ichiro")) return "一郎";
+    if (speechVoice.toLowerCase().includes("haruka")) return "遥";
+    return speechVoice || "音声";
+  }, [currentVoiceOption, speechVoice]);
 
   const [isLoaded, setIsLoaded] = useState(false);
   const [needsResume, setNeedsResume] = useState<any | null>(null);
@@ -205,6 +282,11 @@ export default function App() {
   useEffect(() => {
     try {
       const savedSettings = localStorage.getItem("solid-square-settings");
+      let loadedRates: Record<string, number> = {};
+      let loadedPitches: Record<string, number> = {};
+      let loadedVolumes: Record<string, number> = {};
+      let loadedVoice: string = LOCAL_EDGE_VOICE_IDS.NANAMI;
+
       if (savedSettings) {
         const parsed = JSON.parse(savedSettings);
         if (parsed.theme) setTheme(parsed.theme);
@@ -247,11 +329,58 @@ export default function App() {
           setShowLogTitlesList(parsed.showLogTitlesList);
         if (parsed.viewMode) setViewMode(parsed.viewMode);
 
-        if (parsed.speechVoice) setSpeechVoice(parsed.speechVoice);
-        if (parsed.speechRate) setSpeechRate(parsed.speechRate);
-        if (parsed.speechVolume) setSpeechVolume(parsed.speechVolume);
-        if (parsed.speechPitch) setSpeechPitch(parsed.speechPitch);
+        if (parsed.voiceRates && typeof parsed.voiceRates === "object") {
+          loadedRates = { ...parsed.voiceRates };
+        }
+        if (parsed.voicePitches && typeof parsed.voicePitches === "object") {
+          loadedPitches = { ...parsed.voicePitches };
+        }
+        if (parsed.voiceVolumes && typeof parsed.voiceVolumes === "object") {
+          loadedVolumes = { ...parsed.voiceVolumes };
+        }
+        if (parsed.speechVoice) {
+          loadedVoice = parsed.speechVoice;
+        }
+        if (typeof parsed.speechRate === "number") {
+          loadedRates[loadedVoice] = loadedRates[loadedVoice] ?? parsed.speechRate;
+        }
+        if (typeof parsed.speechPitch === "number") {
+          loadedPitches[loadedVoice] = loadedPitches[loadedVoice] ?? parsed.speechPitch;
+        }
+        if (typeof parsed.speechVolume === "number") {
+          loadedVolumes[loadedVoice] = loadedVolumes[loadedVoice] ?? parsed.speechVolume;
+        }
       }
+
+      // Apply recommended local Edge-TTS presets once
+      const presetApplied = localStorage.getItem(LOCAL_EDGE_PRESET_KEY);
+      if (!presetApplied) {
+        for (const [voiceId, preset] of Object.entries(LOCAL_EDGE_PRESETS)) {
+          if (loadedRates[voiceId] === undefined) loadedRates[voiceId] = preset.rate;
+          if (loadedPitches[voiceId] === undefined) loadedPitches[voiceId] = preset.pitch;
+          if (loadedVolumes[voiceId] === undefined) loadedVolumes[voiceId] = preset.volume;
+        }
+        localStorage.setItem(LOCAL_EDGE_PRESET_KEY, "1");
+      } else {
+        for (const [voiceId, preset] of Object.entries(LOCAL_EDGE_PRESETS)) {
+          if (loadedRates[voiceId] === undefined) loadedRates[voiceId] = preset.rate;
+          if (loadedPitches[voiceId] === undefined) loadedPitches[voiceId] = preset.pitch;
+          if (loadedVolumes[voiceId] === undefined) loadedVolumes[voiceId] = preset.volume;
+        }
+      }
+
+      const fallbackPreset = LOCAL_EDGE_PRESETS[loadedVoice];
+      const initialRate = loadedRates[loadedVoice] ?? fallbackPreset?.rate ?? 2.0;
+      const initialPitch = loadedPitches[loadedVoice] ?? fallbackPreset?.pitch ?? 1.0;
+      const initialVolume = loadedVolumes[loadedVoice] ?? fallbackPreset?.volume ?? 1.0;
+
+      setVoiceRates(loadedRates);
+      setVoicePitches(loadedPitches);
+      setVoiceVolumes(loadedVolumes);
+      setSpeechVoice(loadedVoice);
+      setSpeechRate(initialRate);
+      setSpeechPitch(initialPitch);
+      setSpeechVolume(initialVolume);
 
       const savedLogs = localStorage.getItem("solid-square-logs");
       if (savedLogs) {
@@ -287,16 +416,26 @@ export default function App() {
 
     initDirHandle();
 
-    // Pre-load speech synthesis voices
+    // Pre-load speech synthesis voices and extract JP browser voices
+    const syncBrowserVoices = () => {
+      setBrowserVoiceOptions(extractBrowserVoiceOptions());
+    };
     if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.getVoices();
-      window.speechSynthesis.onvoiceschanged = () => {
-        window.speechSynthesis.getVoices();
-      };
+      syncBrowserVoices();
+      window.speechSynthesis.onvoiceschanged = syncBrowserVoices;
     }
 
     // Enforce uppercase document title to prevent PWA title duplication
     document.title = "SOLID SQUARE CALENDAR";
+
+    const unsubscribeTts = subscribeLocalEdgeTtsState((playing) => {
+      if (!playing) {
+        setIsAudioTesting((prev) => (prev ? false : prev));
+      }
+    });
+    return () => {
+      unsubscribeTts();
+    };
   }, []);
 
   useEffect(() => {
@@ -351,6 +490,125 @@ export default function App() {
     };
   }, [isThemeDropdownOpen]);
 
+  const runEdgeHealthCheck = useCallback(async () => {
+    setIsCheckingEdgeHealth(true);
+    try {
+      const result = await checkLocalEdgeTtsHealth();
+      setEdgeHealth(result);
+    } finally {
+      setIsCheckingEdgeHealth(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isThemeMenuOpen && settingsTab === "AUDIO") {
+      runEdgeHealthCheck();
+    }
+  }, [isThemeMenuOpen, settingsTab, runEdgeHealthCheck]);
+
+  const handleVoiceChange = useCallback(
+    (newVoiceId: string) => {
+      stopLocalEdgeTts();
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+      setIsAudioTesting(false);
+
+      const updatedRates = { ...voiceRates, [speechVoice]: speechRate };
+      const updatedPitches = { ...voicePitches, [speechVoice]: speechPitch };
+      const updatedVolumes = { ...voiceVolumes, [speechVoice]: speechVolume };
+
+      const preset = LOCAL_EDGE_PRESETS[newVoiceId];
+      const nextRate = updatedRates[newVoiceId] ?? preset?.rate ?? 2.0;
+      const nextPitch = updatedPitches[newVoiceId] ?? preset?.pitch ?? 1.0;
+      const nextVolume = updatedVolumes[newVoiceId] ?? preset?.volume ?? 1.0;
+
+      updatedRates[newVoiceId] = nextRate;
+      updatedPitches[newVoiceId] = nextPitch;
+      updatedVolumes[newVoiceId] = nextVolume;
+
+      setVoiceRates(updatedRates);
+      setVoicePitches(updatedPitches);
+      setVoiceVolumes(updatedVolumes);
+      setSpeechVoice(newVoiceId);
+      setSpeechRate(nextRate);
+      setSpeechPitch(nextPitch);
+      setSpeechVolume(nextVolume);
+    },
+    [speechVoice, speechRate, speechPitch, speechVolume, voiceRates, voicePitches, voiceVolumes],
+  );
+
+  const handleRateChange = useCallback(
+    (val: number) => {
+      setSpeechRate(val);
+      setVoiceRates((prev) => ({ ...prev, [speechVoice]: val }));
+    },
+    [speechVoice],
+  );
+
+  const handleVolumeChange = useCallback(
+    (val: number) => {
+      setSpeechVolume(val);
+      setVoiceVolumes((prev) => ({ ...prev, [speechVoice]: val }));
+      if (isLocalEdgeTtsPlaying()) {
+        updateLocalEdgeTtsVolume(val);
+      }
+    },
+    [speechVoice],
+  );
+
+  const handlePitchChange = useCallback(
+    (val: number) => {
+      setSpeechPitch(val);
+      setVoicePitches((prev) => ({ ...prev, [speechVoice]: val }));
+    },
+    [speechVoice],
+  );
+
+  const handleAudioTestStop = useCallback(() => {
+    stopLocalEdgeTts();
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    setIsAudioTesting(false);
+  }, []);
+
+  const handleAudioTestPlay = useCallback(() => {
+    handleAudioTestStop();
+    const sampleText =
+      "こんにちは。ローカル音声合成エンジンの再生テストです。速度、音程、音量をご確認ください。";
+
+    if (isLocalEdgeVoice(speechVoice)) {
+      setIsAudioTesting(true);
+      playLocalEdgeTtsQueue({
+        text: sampleText,
+        voice: speechVoice,
+        rate: speechRate,
+        pitch: speechPitch,
+        volume: speechVolume,
+        onEnd: () => setIsAudioTesting(false),
+        onError: () => setIsAudioTesting(false),
+      });
+      return;
+    }
+
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      const utterance = new SpeechSynthesisUtterance(sampleText);
+      const voices = window.speechSynthesis.getVoices();
+      const selected =
+        voices.find((v) => v.name === speechVoice || v.name.includes(speechVoice)) ||
+        voices.find((v) => v.lang.includes("ja-JP"));
+      if (selected) utterance.voice = selected;
+      utterance.rate = speechRate;
+      utterance.volume = speechVolume;
+      utterance.pitch = speechPitch;
+      utterance.onend = () => setIsAudioTesting(false);
+      utterance.onerror = () => setIsAudioTesting(false);
+      setIsAudioTesting(true);
+      window.speechSynthesis.speak(utterance);
+    }
+  }, [handleAudioTestStop, speechVoice, speechRate, speechPitch, speechVolume]);
+
   useEffect(() => {
     if (!isLoaded) return;
     try {
@@ -380,6 +638,9 @@ export default function App() {
           speechRate,
           speechVolume,
           speechPitch,
+          voiceRates,
+          voicePitches,
+          voiceVolumes,
         }),
       );
     } catch (e) {
@@ -409,6 +670,9 @@ export default function App() {
     speechRate,
     speechVolume,
     speechPitch,
+    voiceRates,
+    voicePitches,
+    voiceVolumes,
     isLoaded,
   ]);
 
@@ -1344,85 +1608,167 @@ export default function App() {
             )}
 
             {settingsTab === "AUDIO" && (
-              <div className="flex flex-col gap-6">
-                <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-5 pb-2">
+                {/* LOCAL EDGE-TTS HEALTH STATUS */}
+                <div
+                  className={`border ${colors.borderStrong} p-2.5 flex flex-col gap-2`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-[9px] font-bold tracking-widest ${colors.textMain}`}
+                    >
+                      LOCAL EDGE-TTS (127.0.0.1:5055)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={runEdgeHealthCheck}
+                      disabled={isCheckingEdgeHealth}
+                      className={`border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} px-2 py-0.5 text-[9px] font-bold tracking-wider ${colors.textMain} ${colors.accentBgHover} transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50`}
+                    >
+                      <RefreshCw
+                        size={10}
+                        className={isCheckingEdgeHealth ? "animate-spin" : ""}
+                      />
+                      <span>再確認</span>
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 text-[10px] font-bold">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isCheckingEdgeHealth
+                          ? "bg-amber-500 animate-pulse"
+                          : edgeHealth?.ok
+                            ? "bg-emerald-500"
+                            : "bg-rose-500"
+                      }`}
+                    />
+                    <span className={colors.textSub}>
+                      {isCheckingEdgeHealth
+                        ? "疎通確認中..."
+                        : edgeHealth
+                          ? edgeHealth.message
+                          : "未確認"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* VOICE QUICK BUTTONS & DROPDOWN */}
+                <div className="flex flex-col gap-2.5">
                   <div
                     className={`text-[10px] font-bold ${colors.textMain} tracking-widest flex items-center justify-between`}
                   >
                     <span>VOICE</span>
                   </div>
+
+                  {/* Quick Voice Buttons for Local Nanami & Keita */}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {LOCAL_EDGE_VOICE_OPTIONS.map((v) => {
+                      const isSelected = speechVoice === v.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => handleVoiceChange(v.id)}
+                          className={`py-1.5 px-2 text-[10px] font-bold border transition-colors cursor-pointer truncate ${
+                            isSelected
+                              ? `${colors.activeBg} ${colors.borderStrong} ${colors.activeText}`
+                              : `${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover}`
+                          }`}
+                          title={v.label}
+                        >
+                          ★ [ローカル] {v.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <div className="relative group">
                     <select
                       value={speechVoice}
-                      onChange={(e) => setSpeechVoice(e.target.value)}
-                      className={`w-full appearance-none border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : "bg-transparent"} px-3 py-2 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-slate-500 transition-colors uppercase`}
+                      onChange={(e) => handleVoiceChange(e.target.value)}
+                      className={`w-full appearance-none border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : "bg-transparent"} px-3 py-2 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-slate-500 transition-colors`}
                     >
-                      {availableVoices.length > 0 ? (
-                        availableVoices.map((v) => (
+                      {ttsVoices.map((v) => (
+                        <option
+                          key={v.id}
+                          value={v.id}
+                          className="bg-slate-900 text-slate-100 py-1"
+                        >
+                          {v.label}
+                        </option>
+                      ))}
+                      {speechVoice &&
+                        !ttsVoices.some((v) => v.id === speechVoice) && (
                           <option
-                            key={v.name}
-                            value={v.name}
+                            value={speechVoice}
                             className="bg-slate-900 text-slate-100 py-1"
                           >
-                            {v.name}
+                            {speechVoice} (Browser)
                           </option>
-                        ))
-                      ) : (
-                        <>
-                          <option
-                            value="Ichiro"
-                            className="bg-slate-900 text-slate-100 py-1"
-                          >
-                            Ichiro (JP)
-                          </option>
-                          <option
-                            value="Ayumi"
-                            className="bg-slate-900 text-slate-100 py-1"
-                          >
-                            Ayumi (JP)
-                          </option>
-                          <option
-                            value="Haruka"
-                            className="bg-slate-900 text-slate-100 py-1"
-                          >
-                            Haruka (JP)
-                          </option>
-                        </>
-                      )}
+                        )}
                     </select>
                     <ChevronDown
                       size={14}
                       className={`absolute right-3 top-1/2 -translate-y-1/2 ${colors.textSub} pointer-events-none group-hover:text-slate-300`}
                     />
                   </div>
+
+                  {/* TEST PLAY / STOP BUTTONS */}
+                  <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={handleAudioTestPlay}
+                      className={`py-1.5 px-2 text-[10px] font-bold border ${colors.borderStrong} flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        isAudioTesting
+                          ? `${colors.activeBg} ${colors.activeText}`
+                          : `${theme === "PEPER" ? "bg-white" : ""} ${colors.textMain} ${colors.accentBgHover}`
+                      }`}
+                    >
+                      <Play size={10} fill="currentColor" />
+                      <span>再生テスト</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAudioTestStop}
+                      className={`py-1.5 px-2 text-[10px] font-bold border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} ${colors.textMain} ${colors.accentBgHover} flex items-center justify-center gap-1.5 cursor-pointer transition-colors`}
+                    >
+                      <Square size={10} fill="currentColor" />
+                      <span>停止</span>
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2">
                   <div
                     className={`text-[10px] font-bold ${colors.textMain} tracking-widest flex items-center justify-between mt-1`}
                   >
                     <span>SPEED (RATE)</span>
                     <span className={colors.textMain}>
-                      {speechRate.toFixed(1)}X
+                      {speechRate.toFixed(2)}X
+                      {isLocalEdgeVoice(speechVoice) && (
+                        <span className={`ml-1.5 ${colors.textSub}`}>
+                          ({formatEdgeTtsRate(speechRate)})
+                        </span>
+                      )}
                     </span>
                   </div>
                   <input
                     type="range"
                     min="0.5"
                     max="3.0"
-                    step="0.1"
+                    step="0.05"
                     value={speechRate}
-                    onChange={(e) => setSpeechRate(parseFloat(e.target.value))}
+                    onChange={(e) => handleRateChange(parseFloat(e.target.value))}
                     className="square-slider"
                     style={sliderStyle}
                   />
                 </div>
 
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2">
                   <div
                     className={`text-[10px] font-bold ${colors.textMain} tracking-widest flex items-center justify-between mt-1`}
                   >
-                    <span>VOLUME</span>
+                    <span>VOLUME — {currentVoiceShortLabel}専用</span>
                     <span className={colors.textMain}>
                       {Math.round(speechVolume * 100)}%
                     </span>
@@ -1431,32 +1777,37 @@ export default function App() {
                     type="range"
                     min="0"
                     max="1"
-                    step="0.1"
+                    step="0.05"
                     value={speechVolume}
                     onChange={(e) =>
-                      setSpeechVolume(parseFloat(e.target.value))
+                      handleVolumeChange(parseFloat(e.target.value))
                     }
                     className="square-slider"
                     style={sliderStyle}
                   />
                 </div>
 
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2">
                   <div
                     className={`text-[10px] font-bold ${colors.textMain} tracking-widest flex items-center justify-between mt-1`}
                   >
                     <span>PITCH</span>
                     <span className={colors.textMain}>
-                      {speechPitch.toFixed(1)}
+                      {speechPitch.toFixed(2)}
+                      {isLocalEdgeVoice(speechVoice) && (
+                        <span className={`ml-1.5 ${colors.textSub}`}>
+                          ({formatEdgeTtsPitch(speechPitch)})
+                        </span>
+                      )}
                     </span>
                   </div>
                   <input
                     type="range"
                     min="0"
                     max="2"
-                    step="0.1"
+                    step="0.05"
                     value={speechPitch}
-                    onChange={(e) => setSpeechPitch(parseFloat(e.target.value))}
+                    onChange={(e) => handlePitchChange(parseFloat(e.target.value))}
                     className="square-slider"
                     style={sliderStyle}
                   />

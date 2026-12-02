@@ -17,6 +17,13 @@ import {
   Play,
   Square,
 } from "lucide-react";
+import {
+  isLocalEdgeVoice,
+  isLocalEdgeTtsPlaying,
+  playLocalEdgeTtsQueue,
+  stopLocalEdgeTts,
+  subscribeLocalEdgeTtsState,
+} from "@/src/localEdgeTts";
 
 export function EditorModal({
   log,
@@ -40,11 +47,22 @@ export function EditorModal({
   hasNext,
 }: any) {
   const [content, setContent] = useState(log.content || "");
-  
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isEditing, setIsEditing] = useState(log.isNew || false);
+
+  const stopAllSpeech = useCallback(() => {
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    stopLocalEdgeTts();
+    setIsPlaying(false);
+  }, []);
+
   useEffect(() => {
     setContent(log.content || "");
     setIsEditing(log.isNew || false);
-  }, [log]);
+    stopAllSpeech();
+  }, [log, stopAllSpeech]);
 
   const [textAlign, setTextAlign] = useState<"left" | "center" | "right">(
     "left",
@@ -59,8 +77,6 @@ export function EditorModal({
   useEffect(() => {
     localStorage.setItem("solid-square-is-paper", String(isPaperMode));
   }, [isPaperMode]);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isEditing, setIsEditing] = useState(log.isNew || false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<number | null>(null);
@@ -118,45 +134,67 @@ export function EditorModal({
     }
   }, [isVertical, getScrollEl]);
 
-  // Speech Synthesis
-  const speakText = (text: string) => {
-    window.speechSynthesis.cancel();
-    if (!text.trim()) return;
+  // Speech Synthesis & Local Edge-TTS
+  const speakText = useCallback(
+    (text: string) => {
+      stopAllSpeech();
+      if (!text.trim()) return;
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voices = window.speechSynthesis.getVoices();
-    const selectedVoice =
-      voices.find((v) => v.name === speechVoice) ||
-      voices.find((v) => v.name.includes(speechVoice)) ||
-      voices.find((v) => {
-        const name = v.name.toLowerCase();
-        if (speechVoice === "Ichiro" && (name.includes("ichiro") || name.includes("一朗"))) return true;
-        if (speechVoice === "Haruka" && (name.includes("haruka") || name.includes("はるか") || name.includes("遥"))) return true;
-        if (speechVoice === "Ayumi" && (name.includes("ayumi") || name.includes("歩"))) return true;
-        if (speechVoice === "Ayaka" && (name.includes("ayaka") || name.includes("彩香"))) return true;
-        return false;
-      }) ||
-      voices.find((v) => v.lang.includes("ja-JP")) ||
-      voices.find((v) => v.lang.startsWith("ja"));
+      if (isLocalEdgeVoice(speechVoice)) {
+        setIsPlaying(true);
+        playLocalEdgeTtsQueue({
+          text,
+          voice: speechVoice,
+          rate: speechRate,
+          pitch: speechPitch,
+          volume: speechVolume,
+          onEnd: () => setIsPlaying(false),
+          onError: (err) => {
+            console.error("Local Edge-TTS playback failed:", err);
+            setIsPlaying(false);
+          },
+        });
+        return;
+      }
 
-    if (selectedVoice) {
-      utterance.voice = selectedVoice;
-    }
-    utterance.rate = speechRate;
-    utterance.volume = speechVolume;
-    utterance.pitch = speechPitch;
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        const utterance = new SpeechSynthesisUtterance(text);
+        const voices = window.speechSynthesis.getVoices();
+        const selectedVoice =
+          voices.find(
+            (v) => v.name === speechVoice || v.name.includes(speechVoice),
+          ) ||
+          voices.find((v) => {
+            const name = v.name.toLowerCase();
+            if (speechVoice === "Ichiro" && (name.includes("ichiro") || name.includes("一朗"))) return true;
+            if (speechVoice === "Haruka" && (name.includes("haruka") || name.includes("はるか") || name.includes("遥"))) return true;
+            if (speechVoice === "Ayumi" && (name.includes("ayumi") || name.includes("歩"))) return true;
+            if (speechVoice === "Ayaka" && (name.includes("ayaka") || name.includes("彩香"))) return true;
+            return false;
+          }) ||
+          voices.find((v) => v.lang.includes("ja-JP")) ||
+          voices.find((v) => v.lang.startsWith("ja"));
 
-    utterance.onend = () => setIsPlaying(false);
-    utterance.onerror = () => setIsPlaying(false);
+        if (selectedVoice) {
+          utterance.voice = selectedVoice;
+        }
+        utterance.rate = speechRate;
+        utterance.volume = speechVolume;
+        utterance.pitch = speechPitch;
 
-    window.speechSynthesis.speak(utterance);
-    setIsPlaying(true);
-  };
+        utterance.onend = () => setIsPlaying(false);
+        utterance.onerror = () => setIsPlaying(false);
+
+        window.speechSynthesis.speak(utterance);
+        setIsPlaying(true);
+      }
+    },
+    [stopAllSpeech, speechVoice, speechRate, speechPitch, speechVolume],
+  );
 
   const toggleSpeech = () => {
-    if (isPlaying) {
-      window.speechSynthesis.cancel();
-      setIsPlaying(false);
+    if (isPlaying || isLocalEdgeTtsPlaying()) {
+      stopAllSpeech();
     } else {
       speakText(content);
     }
@@ -171,9 +209,8 @@ export function EditorModal({
       return;
     }
 
-    if (isPlaying) {
-      window.speechSynthesis.cancel();
-      setIsPlaying(false);
+    if (isPlaying || isLocalEdgeTtsPlaying()) {
+      stopAllSpeech();
     } else {
       const clickPos = textarea.selectionStart;
       if (typeof clickPos === "number") {
@@ -187,10 +224,27 @@ export function EditorModal({
   };
 
   useEffect(() => {
+    if (isEditing) {
+      stopAllSpeech();
+    }
+  }, [isEditing, stopAllSpeech]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeLocalEdgeTtsState((playing) => {
+      if (!playing && isLocalEdgeVoice(speechVoice)) {
+        setIsPlaying(false);
+      }
+    });
     return () => {
-      window.speechSynthesis.cancel();
+      unsubscribe();
     };
-  }, []);
+  }, [speechVoice]);
+
+  useEffect(() => {
+    return () => {
+      stopAllSpeech();
+    };
+  }, [stopAllSpeech]);
 
   const handlePreviewClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (isEditing) return;
@@ -201,9 +255,8 @@ export function EditorModal({
       return;
     }
 
-    if (isPlaying) {
-      window.speechSynthesis.cancel();
-      setIsPlaying(false);
+    if (isPlaying || isLocalEdgeTtsPlaying()) {
+      stopAllSpeech();
     } else {
       const previewEl = previewRef.current;
       if (!previewEl) return;
@@ -818,6 +871,9 @@ export function EditorModal({
               <button
                 onClick={() => {
                   const nextState = !isEditing;
+                  if (nextState) {
+                    stopAllSpeech();
+                  }
                   setIsEditing(nextState);
                   if (nextState) {
                     setTimeout(() => textareaRef.current?.focus(), 0);
@@ -960,6 +1016,7 @@ export function EditorModal({
                 <div
                   ref={previewRef}
                   onDoubleClick={() => {
+                    stopAllSpeech();
                     setIsEditing(true);
                     setTimeout(() => textareaRef.current?.focus(), 0);
                   }}
