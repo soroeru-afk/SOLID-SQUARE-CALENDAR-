@@ -62,7 +62,7 @@ export function ListView({ currentDate, logs, onLogClick, onNewLog, theme, textS
            return (
              <div 
                key={dateStr} 
-               className={`relative w-full flex border-b ${colors.border} ${theme === "PEPER" ? "bg-white" : ""} group transition-colors ${
+               className={`relative w-full flex border-b ${colors.border} ${theme === "PEPER" || theme === "GRAY" ? "bg-white" : ""} group transition-colors ${
                  isToday ? `ring-1 ring-inset ${colors.todayRing}` : ""
                }`}
              >

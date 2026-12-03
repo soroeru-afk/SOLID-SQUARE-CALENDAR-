@@ -110,7 +110,7 @@ export function GridSqView({
             <div
               key={dateStr + idx}
               className={`relative border flex flex-col group transition-all duration-300 hover:z-50 hover:opacity-100
-                ${isCurrentMonth ? `${colors.border} ${colors.itemBg}` : `${colors.border} ${theme === "PEPER" ? "bg-white/50" : ""} opacity-50`} 
+                ${isCurrentMonth ? `${colors.border} ${colors.itemBg}` : `${colors.border} ${theme === "PEPER" || theme === "GRAY" ? "bg-white/60" : ""} opacity-50`} 
                 ${isToday ? `ring-1 ring-inset ${colors.todayRing}` : ""}
               `}
             >
@@ -160,7 +160,9 @@ export function GridSqView({
                         className={`border ${colors.borderStrong} ${
                           theme === "PEPER"
                             ? "bg-white hover:bg-[#D95430] hover:text-white hover:border-[#D95430]"
-                            : (theme === "LIGHT" || theme === "JAPAN")
+                            : theme === "WHITE" || theme === "GRAY"
+                            ? "bg-white hover:bg-neutral-200 hover:border-neutral-900 text-neutral-900"
+                            : theme === "JAPAN"
                             ? "bg-white hover:bg-slate-300 hover:border-slate-400 text-slate-900"
                             : `${colors.panelBg} ${colors.itemBgHover} ${colors.borderHover} ${colors.textMain}`
                         } py-[1px] px-1.5 leading-tight truncate pointer-events-auto cursor-pointer ${colors.shadow} transition-colors`}
@@ -224,7 +226,9 @@ export function GridSqView({
                       className={`border ${colors.borderStrong} ${
                         theme === "PEPER"
                           ? "bg-white hover:bg-[#D95430] hover:text-white hover:border-[#D95430] text-[#2D2319]"
-                          : (theme === "LIGHT" || theme === "JAPAN")
+                          : theme === "WHITE" || theme === "GRAY"
+                          ? "bg-white hover:bg-neutral-200 hover:border-neutral-900 text-neutral-900"
+                          : theme === "JAPAN"
                           ? "bg-white hover:bg-slate-300 hover:border-slate-400 text-slate-900"
                           : `${colors.panelBg} ${colors.itemBgHover} ${colors.borderHover} ${colors.textMain}`
                       } group/logitem py-[1px] px-1.5 leading-tight truncate cursor-pointer ${colors.shadow} transition-colors`}
@@ -238,7 +242,9 @@ export function GridSqView({
                         className={`mr-1.5 ${
                           theme === "PEPER"
                             ? "opacity-60 group-hover/logitem:text-white group-hover/logitem:opacity-95"
-                            : (theme === "LIGHT" || theme === "JAPAN")
+                            : theme === "WHITE" || theme === "GRAY"
+                            ? "text-neutral-500 group-hover/logitem:text-neutral-900"
+                            : theme === "JAPAN"
                             ? "text-slate-500 group-hover/logitem:text-slate-800"
                             : "opacity-50"
                         }`}

@@ -165,12 +165,13 @@ const FONT_OPTIONS = [
 ];
 
 const THEME_OPTIONS: { value: Theme; label: string; swatch: string }[] = [
-  { value: "LIGHT", label: "LIGHT", swatch: "#5d768d" },
-  { value: "PEPER", label: "PEPER", swatch: "#D95430" },
+  { value: "JAPAN", label: "JAPAN", swatch: "#6E0005" },
+  { value: "WHITE", label: "WHITE", swatch: "#FFFFFF" },
+  { value: "GRAY", label: "GRAY", swatch: "#737373" },
   { value: "MONOTONE", label: "MONO", swatch: "#27272a" },
   { value: "NAVY", label: "NAVY", swatch: "#1c2c40" },
+  { value: "PEPER", label: "PAPER", swatch: "#D95430" },
   { value: "ROSE", label: "RED", swatch: "#8a2525" },
-  { value: "JAPAN", label: "JAPAN", swatch: "#6E0005" },
 ];
 
 const loadFontDynamically = (fontValue: string) => {
@@ -292,7 +293,9 @@ export default function App() {
 
       if (savedSettings) {
         const parsed = JSON.parse(savedSettings);
-        if (parsed.theme) setTheme(parsed.theme);
+        if (parsed.theme) {
+          setTheme(parsed.theme === "LIGHT" ? "WHITE" : parsed.theme);
+        }
         if (parsed.textSize) setTextSize(parsed.textSize);
         if (parsed.previewWidth) setPreviewWidth(parsed.previewWidth);
         if (parsed.previewHeight) setPreviewHeight(parsed.previewHeight);
@@ -472,8 +475,11 @@ export default function App() {
       case "JAPAN":
         metaColor = "#ffffff";
         break;
-      case "LIGHT":
+      case "WHITE":
         metaColor = "#ffffff";
+        break;
+      case "GRAY":
+        metaColor = "#e5e5e5";
         break;
       case "NAVY":
         metaColor = "#060A11";
@@ -1086,10 +1092,14 @@ export default function App() {
   const colors = getThemeColors(theme as Theme);
 
   let sliderBorder, sliderTrack, sliderThumb;
-  if (theme === "LIGHT") {
-    sliderBorder = "#cbd5e1";
-    sliderTrack = "#e2e8f0";
-    sliderThumb = "#64748b";
+  if (theme === "WHITE") {
+    sliderBorder = "#737373";
+    sliderTrack = "#e5e5e5";
+    sliderThumb = "#171717";
+  } else if (theme === "GRAY") {
+    sliderBorder = "#737373";
+    sliderTrack = "#d4d4d4";
+    sliderThumb = "#404040";
   } else if (theme === "ROSE") {
     sliderBorder = "#4f1818";
     sliderTrack = "#260909";
@@ -1116,7 +1126,10 @@ export default function App() {
     "--slider-border": sliderBorder,
     "--slider-track": sliderTrack,
     "--slider-thumb": sliderThumb,
-    backgroundColor: theme === "PEPER" ? "#ffffff" : "transparent",
+    backgroundColor:
+      theme === "PEPER" || theme === "GRAY" || theme === "WHITE"
+        ? "#ffffff"
+        : "transparent",
   } as React.CSSProperties;
 
   const showLogTitles =
@@ -1130,11 +1143,15 @@ export default function App() {
   };
 
   const controlTextClass =
-    (theme === "LIGHT" || theme === "JAPAN")
-      ? "text-slate-500"
-      : theme === "PEPER"
-        ? "text-[#73634F]"
-        : colors.textMain;
+    theme === "WHITE" || theme === "GRAY"
+      ? "text-neutral-900"
+      : theme === "JAPAN"
+        ? "text-slate-600"
+        : theme === "PEPER"
+          ? "text-[#73634F]"
+          : colors.textMain;
+
+  const isLightSurfaceTheme = theme === "PEPER" || theme === "GRAY";
 
   return (
     <div
@@ -1148,7 +1165,7 @@ export default function App() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className={`w-6 h-6 border ${colors.border} ${theme === "PEPER" ? "bg-white" : ""} flex items-center justify-center text-[10px] ${colors.textSub} ${colors.accentBgHover} transition-colors`}
+            className={`w-6 h-6 border ${colors.border} ${isLightSurfaceTheme ? "bg-white" : ""} flex items-center justify-center text-[10px] ${colors.textSub} ${colors.accentBgHover} transition-colors`}
             title="Toggle Sidebar"
           >
             {isSidebarOpen ? (
@@ -1173,12 +1190,12 @@ export default function App() {
                 document.exitFullscreen().catch(() => {});
               }
             }}
-            className={`w-6 h-6 flex items-center justify-center border ${colors.border} ${theme === "PEPER" ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover} transition-colors`}
+            className={`w-6 h-6 flex items-center justify-center border ${colors.border} ${isLightSurfaceTheme ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover} transition-colors`}
           >
             {document.fullscreenElement ? <Minimize size={12} /> : <Maximize size={12} />}
           </button>
 
-          <div className={`hidden md:flex items-center gap-2 border ${colors.border} ${theme === "PEPER" ? "bg-white" : ""} px-2 h-6`}>
+          <div className={`hidden md:flex items-center gap-2 border ${colors.border} ${isLightSurfaceTheme ? "bg-white" : ""} px-2 h-6`}>
              <span className={`text-[10px] font-bold ${controlTextClass} tracking-widest`}>SIZE</span>
              <div className="w-20 h-full flex items-center">
                <input
@@ -1194,7 +1211,7 @@ export default function App() {
              <span className={`text-[10px] font-bold ${controlTextClass} tracking-widest min-w-[32px] text-right`}>{dateSize}PX</span>
           </div>
 
-          <div className={`hidden md:flex relative items-center h-6 border ${colors.border} ${theme === "PEPER" ? "bg-white" : ""} pl-2 pr-1 w-32`}>
+          <div className={`hidden md:flex relative items-center h-6 border ${colors.border} ${isLightSurfaceTheme ? "bg-white" : ""} pl-2 pr-1 w-32`}>
             <select
               value={dateFont}
               onChange={(e) => setDateFont(e.target.value)}
@@ -1212,7 +1229,7 @@ export default function App() {
           {/* THEME TOGGLE (NAME) & PULLDOWN (ARROW) */}
           <div className="relative hidden md:block" ref={themeMenuRef}>
             <div
-              className={`flex items-stretch h-6 border ${colors.border} ${theme === "PEPER" ? "bg-white" : colors.panelBg} rounded-[2px] transition-colors`}
+              className={`flex items-stretch h-6 border ${colors.border} ${isLightSurfaceTheme ? "bg-white" : colors.panelBg} rounded-[2px] transition-colors`}
             >
               {/* Left Button: Swatch + Theme Name (Click to Toggle) */}
               <button
@@ -1222,11 +1239,13 @@ export default function App() {
                   const nextTheme = THEME_OPTIONS[(idx + 1) % THEME_OPTIONS.length].value;
                   setTheme(nextTheme);
                 }}
-                className={`h-full flex items-center gap-1.5 px-2 cursor-pointer ${theme === "PEPER" ? "hover:bg-slate-50" : colors.accentBgHover} transition-colors select-none`}
+                className={`h-full flex items-center gap-1.5 px-2 cursor-pointer ${isLightSurfaceTheme ? "hover:bg-neutral-50" : colors.accentBgHover} transition-colors select-none`}
                 title="クリックで次のテーマへ切り替え (トグル)"
               >
                 <span
-                  className="w-2.5 h-2.5 rounded-full inline-block shrink-0 shadow-xs"
+                  className={`w-2.5 h-2.5 rounded-full inline-block shrink-0 shadow-xs ${
+                    theme === "WHITE" ? "border border-neutral-500" : ""
+                  }`}
                   style={{
                     backgroundColor:
                       THEME_OPTIONS.find((t) => t.value === theme)?.swatch || "#D95430",
@@ -1246,7 +1265,7 @@ export default function App() {
                   e.stopPropagation();
                   setIsThemeDropdownOpen((prev) => !prev);
                 }}
-                className={`h-full px-1.5 flex items-center justify-center border-l ${colors.border} ${theme === "PEPER" ? "hover:bg-slate-50" : colors.accentBgHover} cursor-pointer transition-colors`}
+                className={`h-full px-1.5 flex items-center justify-center border-l ${colors.border} ${isLightSurfaceTheme ? "hover:bg-neutral-50" : colors.accentBgHover} cursor-pointer transition-colors`}
                 title="テーマ一覧を開く (プルダウン)"
               >
                 <span
@@ -1259,17 +1278,17 @@ export default function App() {
               </button>
             </div>
 
-            {/* Dropdown Menu (Exact design from user screenshot) */}
+            {/* Dropdown Menu */}
             {isThemeDropdownOpen && (
               <div
-                className="absolute top-8 right-0 w-44 bg-white border border-[#73634F]/30 rounded-md shadow-2xl py-1 z-50 text-slate-800"
+                className="absolute top-8 right-0 w-44 bg-white border border-neutral-300 rounded-md shadow-2xl py-1 z-50 text-neutral-800"
                 style={{
                   boxShadow:
                     "0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.15)",
                 }}
               >
                 {/* Header: 🎨 テーマ切り替え */}
-                <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2 text-xs font-bold text-slate-700 select-none">
+                <div className="px-3 py-2 border-b border-neutral-100 flex items-center gap-2 text-xs font-bold text-neutral-700 select-none">
                   <span className="text-sm">🎨</span>
                   <span>テーマ切り替え</span>
                 </div>
@@ -1288,21 +1307,25 @@ export default function App() {
                         }}
                         className={`w-full px-3 py-2 flex items-center justify-between text-left transition-colors cursor-pointer text-xs font-bold ${
                           isSelected
-                            ? "bg-[#FCEEEA] text-[#D95430]"
-                            : "text-slate-800 hover:bg-slate-50"
+                            ? "bg-neutral-100 text-neutral-950"
+                            : "text-neutral-800 hover:bg-neutral-50"
                         }`}
                       >
                         <div className="flex items-center gap-2.5">
                           {/* Radio style circle indicator */}
                           <div
                             className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                              isSelected ? "border-[#D95430]" : "border-slate-500"
+                              isSelected ? "border-neutral-900" : "border-neutral-500"
                             }`}
                           >
                             <div
-                              className="w-2 h-2 rounded-full"
+                              className={`w-2 h-2 rounded-full ${
+                                !isSelected && t.value === "WHITE"
+                                  ? "border border-neutral-400"
+                                  : ""
+                              }`}
                               style={{
-                                backgroundColor: isSelected ? "#D95430" : t.swatch,
+                                backgroundColor: isSelected ? "#171717" : t.swatch,
                               }}
                             />
                           </div>
@@ -1310,7 +1333,7 @@ export default function App() {
                         </div>
 
                         {isSelected && (
-                          <Check size={14} className="text-[#D95430] stroke-[2.5]" />
+                          <Check size={14} className="text-neutral-900 stroke-[2.5]" />
                         )}
                       </button>
                     );
@@ -1327,7 +1350,7 @@ export default function App() {
           </div>
           <button
             onClick={() => setIsThemeMenuOpen(!isThemeMenuOpen)}
-            className={`w-8 h-8 flex items-center justify-center border ${isThemeMenuOpen ? colors.activeBg : colors.border} ${isThemeMenuOpen ? colors.activeText : theme === "PEPER" ? "bg-white text-[#73634F]" : colors.textSub} ${colors.accentBgHover} transition-colors ml-1`}
+            className={`w-8 h-8 flex items-center justify-center border ${isThemeMenuOpen ? colors.activeBg : colors.border} ${isThemeMenuOpen ? colors.activeText : isLightSurfaceTheme ? "bg-white text-neutral-700" : colors.textSub} ${colors.accentBgHover} transition-colors ml-1`}
           >
             <Settings2 size={16} />
           </button>
@@ -1348,7 +1371,7 @@ export default function App() {
                     settingsTab === tab
                       ? theme === "PEPER"
                         ? "text-[#D95430] border-b-2 border-[#D95430]"
-                        : `${colors.activeText} border-b-2 border-current`
+                        : `${colors.textMain} border-b-2 border-current`
                       : `${colors.textSub} opacity-60 hover:opacity-100`
                   }`}
                 >
@@ -1365,21 +1388,25 @@ export default function App() {
                     className={`text-[10px] font-bold ${colors.textMain} tracking-widest flex items-center justify-between`}
                   >
                     <span>THEME</span>
-                    <span className={colors.textMain}>{theme}</span>
+                    <span className={colors.textMain}>
+                      {THEME_OPTIONS.find((t) => t.value === theme)?.label || theme}
+                    </span>
                   </div>
                   <div
-                    className="grid grid-cols-6 bg-black/10 border border-black/20 p-0.5"
+                    className="grid grid-cols-4 gap-0.5 bg-black/10 border border-black/20 p-0.5"
                     style={{ borderColor: "var(--border-color)" }}
                   >
                     {THEME_OPTIONS.map((t) => (
                       <button
                         key={t.value}
                         onClick={() => setTheme(t.value)}
-                        className={`py-1 text-[9px] font-bold font-mono tracking-wider flex items-center justify-center gap-1 ${theme === t.value ? `${colors.activeBg} ${colors.activeText} shadow-sm` : colors.textSub}`}
+                        className={`py-1 text-[9px] font-bold font-mono tracking-wider flex items-center justify-center gap-1 ${theme === t.value ? `${colors.activeBg} ${colors.activeText} shadow-sm` : `${isLightSurfaceTheme ? "bg-white/70" : ""} ${colors.textSub}`}`}
                         title={t.label}
                       >
                         <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            t.value === "WHITE" ? "border border-neutral-400" : ""
+                          }`}
                           style={{ backgroundColor: t.swatch }}
                         />
                         {t.label}
@@ -1399,7 +1426,7 @@ export default function App() {
                     <select
                       value={systemFont}
                       onChange={(e) => setSystemFont(e.target.value)}
-                      className={`w-full appearance-none border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : "bg-transparent"} px-3 py-1.5 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-slate-500 transition-colors uppercase`}
+                      className={`w-full appearance-none border ${colors.borderStrong} ${isLightSurfaceTheme ? "bg-white" : "bg-transparent"} px-3 py-1.5 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-neutral-500 transition-colors uppercase`}
                       style={{ fontFamily: systemFont }}
                     >
                       <option
@@ -1441,7 +1468,7 @@ export default function App() {
                     <select
                       value={dateFont}
                       onChange={(e) => setDateFont(e.target.value)}
-                      className={`w-full appearance-none border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : "bg-transparent"} px-3 py-1.5 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-slate-500 transition-colors uppercase`}
+                      className={`w-full appearance-none border ${colors.borderStrong} ${isLightSurfaceTheme ? "bg-white" : "bg-transparent"} px-3 py-1.5 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-neutral-500 transition-colors uppercase`}
                       style={{ fontFamily: dateFont }}
                     >
                       {FONT_OPTIONS.map((opt) => (
@@ -1484,13 +1511,13 @@ export default function App() {
                     className={`text-[10px] font-bold ${colors.textMain} tracking-widest flex items-center justify-between`}
                   >
                     <span>MONTH WATERMARK</span>
-                    <div className={`flex border ${theme === "PEPER" ? "border-[#73634F] bg-white" : "border-zinc-700/60"} p-0.5 shrink-0`}>
+                    <div className={`flex border ${theme === "PEPER" ? "border-[#73634F] bg-white" : isLightSurfaceTheme ? "border-neutral-500 bg-white" : "border-zinc-700/60"} p-0.5 shrink-0`}>
                       <button
                         onClick={() => setShowMonthWatermark(true)}
                         className={`px-3 py-0.5 text-[9px] font-bold transition-colors ${
                           showMonthWatermark
                             ? `${colors.activeBg} ${colors.activeText}`
-                            : `${colors.textSub} ${theme === "PEPER" ? "bg-white" : colors.bgHover}`
+                            : `${colors.textSub} ${isLightSurfaceTheme ? "bg-white" : colors.bgHover}`
                         }`}
                       >
                         ON
@@ -1500,7 +1527,7 @@ export default function App() {
                         className={`px-3 py-0.5 text-[9px] font-bold transition-colors ${
                           !showMonthWatermark
                             ? `${colors.activeBg} ${colors.activeText}`
-                            : `${colors.textSub} ${theme === "PEPER" ? "bg-white" : colors.bgHover}`
+                            : `${colors.textSub} ${isLightSurfaceTheme ? "bg-white" : colors.bgHover}`
                         }`}
                       >
                         OFF
@@ -1578,7 +1605,7 @@ export default function App() {
                             setMonthWatermarkOffsetY(-15);
                           }}
                           title="初期値にリセット (SIZE: 180PX, OPACITY: 10%, VERTICAL: -15PX)"
-                          className={`text-[8.5px] font-mono font-bold px-2 py-1 border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white text-[#73634F]" : colors.textSub} hover:${colors.textMain} hover:border-slate-400 transition-colors uppercase rounded-[2px] cursor-pointer flex items-center gap-1.5 leading-none shadow-xs`}
+                          className={`text-[8.5px] font-mono font-bold px-2 py-1 border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white text-[#73634F]" : isLightSurfaceTheme ? "bg-white text-neutral-700" : colors.textSub} hover:${colors.textMain} hover:border-neutral-500 transition-colors uppercase rounded-[2px] cursor-pointer flex items-center gap-1.5 leading-none shadow-xs`}
                         >
                           <span>⟲</span>
                           <span>RESET TO DEFAULT</span>
@@ -1603,7 +1630,7 @@ export default function App() {
                     <select
                       value={textFont}
                       onChange={(e) => setTextFont(e.target.value)}
-                      className={`w-full appearance-none border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : "bg-transparent"} px-3 py-2 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-slate-500 transition-colors uppercase`}
+                      className={`w-full appearance-none border ${colors.borderStrong} ${isLightSurfaceTheme ? "bg-white" : "bg-transparent"} px-3 py-2 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-neutral-500 transition-colors uppercase`}
                       style={{ fontFamily: textFont }}
                     >
                       {FONT_OPTIONS.map((opt) => (
@@ -1730,7 +1757,7 @@ export default function App() {
                       type="button"
                       onClick={runEdgeHealthCheck}
                       disabled={isCheckingEdgeHealth}
-                      className={`border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} px-2 py-0.5 text-[9px] font-bold tracking-wider ${colors.textMain} ${colors.accentBgHover} transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50`}
+                      className={`border ${colors.borderStrong} ${isLightSurfaceTheme ? "bg-white" : ""} px-2 py-0.5 text-[9px] font-bold tracking-wider ${colors.textMain} ${colors.accentBgHover} transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50`}
                     >
                       <RefreshCw
                         size={10}
@@ -1779,7 +1806,7 @@ export default function App() {
                           className={`py-1.5 px-2 text-[10px] font-bold border transition-colors cursor-pointer truncate ${
                             isSelected
                               ? `${colors.activeBg} ${colors.borderStrong} ${colors.activeText}`
-                              : `${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover}`
+                              : `${colors.borderStrong} ${isLightSurfaceTheme ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover}`
                           }`}
                           title={v.label}
                         >
@@ -1793,7 +1820,7 @@ export default function App() {
                     <select
                       value={speechVoice}
                       onChange={(e) => handleVoiceChange(e.target.value)}
-                      className={`w-full appearance-none border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : "bg-transparent"} px-3 py-2 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-slate-500 transition-colors`}
+                      className={`w-full appearance-none border ${colors.borderStrong} ${isLightSurfaceTheme ? "bg-white" : "bg-transparent"} px-3 py-2 text-xs font-bold tracking-wider ${colors.textMain} outline-none cursor-pointer hover:border-neutral-500 transition-colors`}
                     >
                       {ttsVoices.map((v) => (
                         <option
@@ -1828,7 +1855,7 @@ export default function App() {
                       className={`py-1.5 px-2 text-[10px] font-bold border ${colors.borderStrong} flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                         isAudioTesting
                           ? `${colors.activeBg} ${colors.activeText}`
-                          : `${theme === "PEPER" ? "bg-white" : ""} ${colors.textMain} ${colors.accentBgHover}`
+                          : `${isLightSurfaceTheme ? "bg-white" : ""} ${colors.textMain} ${colors.accentBgHover}`
                       }`}
                     >
                       <Play size={10} fill="currentColor" />
@@ -1837,7 +1864,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleAudioTestStop}
-                      className={`py-1.5 px-2 text-[10px] font-bold border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} ${colors.textMain} ${colors.accentBgHover} flex items-center justify-center gap-1.5 cursor-pointer transition-colors`}
+                      className={`py-1.5 px-2 text-[10px] font-bold border ${colors.borderStrong} ${isLightSurfaceTheme ? "bg-white" : ""} ${colors.textMain} ${colors.accentBgHover} flex items-center justify-center gap-1.5 cursor-pointer transition-colors`}
                     >
                       <Square size={10} fill="currentColor" />
                       <span>停止</span>
@@ -1925,7 +1952,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleResetCurrentVoice}
-                    className={`w-full py-1.5 px-2.5 text-[10px] font-bold border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} ${colors.textMain} ${colors.accentBgHover} flex items-center justify-center gap-1.5 cursor-pointer transition-colors`}
+                    className={`w-full py-1.5 px-2.5 text-[10px] font-bold border ${colors.borderStrong} ${isLightSurfaceTheme ? "bg-white" : ""} ${colors.textMain} ${colors.accentBgHover} flex items-center justify-center gap-1.5 cursor-pointer transition-colors`}
                   >
                     <RotateCcw size={11} />
                     <span>「{currentVoiceShortLabel}」を初期設定</span>
@@ -1933,7 +1960,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleResetAllVoices}
-                    className={`w-full py-1.5 px-2.5 text-[10px] font-bold border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover} flex items-center justify-center gap-1.5 cursor-pointer transition-colors`}
+                    className={`w-full py-1.5 px-2.5 text-[10px] font-bold border ${colors.borderStrong} ${isLightSurfaceTheme ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover} flex items-center justify-center gap-1.5 cursor-pointer transition-colors`}
                   >
                     <RotateCcw size={11} />
                     <span>全ボイス初期設定</span>

@@ -1,8 +1,72 @@
-export type Theme = "NAVY" | "LIGHT" | "MONOTONE" | "ROSE" | "JAPAN" | "PEPER";
+export type Theme = "JAPAN" | "WHITE" | "GRAY" | "MONOTONE" | "NAVY" | "PEPER" | "ROSE";
 export type TextSize = "SM" | "MD" | "LG";
 export type FontType = "SANS" | "MONO" | "SERIF";
 
 export function getThemeColors(theme: Theme) {
+  if (theme === "WHITE") {
+    return {
+      isDark: false,
+      bg: "bg-white",
+      bgHover: "hover:bg-neutral-100",
+      panelBg: "bg-white",
+      itemBg: "bg-white",
+      itemBgHover: "hover:bg-neutral-100",
+      border: "border-neutral-300",
+      borderStrong: "border-neutral-500",
+      borderHover: "hover:border-neutral-900",
+      textMain: "text-neutral-900",
+      textSub: "text-neutral-600",
+      textSubHover: "hover:text-neutral-900",
+      textDim: "text-neutral-400",
+      dateNum: "text-neutral-400",
+      dateNumToday: "text-neutral-900",
+      accentBg: "bg-neutral-100",
+      accentBgHover: "hover:bg-neutral-200",
+      activeBg: "bg-neutral-900",
+      activeText: "text-white",
+      ring: "ring-neutral-400",
+      todayRing: "ring-neutral-900",
+      todayBorder: "border-neutral-900",
+      todayBadge: "bg-neutral-900 text-white",
+      todayStripe: "today-stripe-white",
+      monthWatermark: "text-neutral-900 opacity-[0.08]",
+      shadow: "shadow-none",
+      shadowLg: "shadow-xl shadow-black/10",
+    };
+  }
+
+  if (theme === "GRAY") {
+    return {
+      isDark: false,
+      bg: "bg-[#dcdcdc]",
+      bgHover: "hover:bg-neutral-300",
+      panelBg: "bg-[#e5e5e5]",
+      itemBg: "bg-[#f8f8f8]",
+      itemBgHover: "hover:bg-neutral-200",
+      border: "border-neutral-400",
+      borderStrong: "border-neutral-600",
+      borderHover: "hover:border-neutral-900",
+      textMain: "text-neutral-900",
+      textSub: "text-neutral-600",
+      textSubHover: "hover:text-neutral-900",
+      textDim: "text-neutral-500",
+      dateNum: "text-neutral-500",
+      dateNumToday: "text-neutral-900",
+      accentBg: "bg-neutral-300",
+      accentBgHover: "hover:bg-neutral-300",
+      activeBg: "bg-neutral-800",
+      activeText: "text-white",
+      ring: "ring-neutral-500",
+      todayRing: "ring-neutral-800",
+      todayBorder: "border-neutral-800",
+      todayBadge: "bg-neutral-800 text-white",
+      todayStripe: "today-stripe-gray",
+      monthWatermark: "text-neutral-900 opacity-[0.09]",
+      shadow: "shadow-none",
+      shadowLg: "shadow-xl shadow-black/15",
+    };
+  }
+
   if (theme === "PEPER") {
     return {
       isDark: false,
@@ -131,37 +195,34 @@ export function getThemeColors(theme: Theme) {
     };
   }
 
-  const isDark = theme === "NAVY";
   return {
-    isDark,
-    bg: isDark ? "bg-[#0B121C]" : "bg-slate-50",
-    bgHover: isDark ? "hover:bg-[#1A2A40]" : "hover:bg-slate-100",
-    panelBg: isDark ? "bg-[#060A11]" : "bg-white", // Sidebar etc
-    itemBg: isDark ? "bg-[#0E1724]" : "bg-white", // Cards
-    itemBgHover: isDark ? "hover:bg-[#131F33]" : "hover:bg-slate-300",
-    border: isDark ? "border-[#1C2C40]" : "border-slate-300",
-    borderStrong: isDark ? "border-[#2B405C]" : "border-slate-400",
-    borderHover: isDark ? "hover:border-[#385273]" : "hover:border-slate-400",
-    textMain: isDark ? "text-[#CFE1F0]" : "text-slate-900",
-    textSub: isDark ? "text-[#6A86A1]" : "text-slate-500",
-    textSubHover: isDark ? "hover:text-[#A3BBD1]" : "hover:text-slate-800",
-    textDim: isDark ? "text-[#455D75]" : "text-slate-400",
-    dateNum: isDark ? "text-[#2B405C]" : "text-slate-400",
-    dateNumToday: isDark ? "text-[#6A86A1]" : "text-slate-800",
-    accentBg: isDark ? "bg-[#111B2B]" : "bg-slate-200",
-    accentBgHover: isDark ? "hover:bg-[#1A2A40]" : "hover:bg-slate-300",
-    activeBg: isDark ? "bg-[#20334C]" : "bg-slate-200",
-    activeText: isDark ? "text-[#FFFFFF]" : "text-slate-900",
-    ring: isDark ? "ring-[#2B405C]" : "ring-slate-400",
-    todayRing: isDark ? "ring-[#385273]" : "ring-slate-400",
-    todayBorder: isDark ? "border-[#385273]" : "border-slate-400",
-    todayBadge: isDark ? "bg-[#2B405C] text-[#CFE1F0]" : "bg-slate-800 text-white",
-    todayStripe: isDark ? "today-stripe-dark" : "today-stripe-light",
-    monthWatermark: isDark ? "text-[#CFE1F0] opacity-[0.09]" : "text-slate-900 opacity-[0.08]",
-    shadow: isDark ? "shadow-none" : "shadow-sm",
-    shadowLg: isDark
-      ? "shadow-2xl shadow-black/80"
-      : "shadow-xl shadow-slate-200",
+    isDark: true,
+    bg: "bg-[#0B121C]",
+    bgHover: "hover:bg-[#1A2A40]",
+    panelBg: "bg-[#060A11]",
+    itemBg: "bg-[#0E1724]",
+    itemBgHover: "hover:bg-[#131F33]",
+    border: "border-[#1C2C40]",
+    borderStrong: "border-[#2B405C]",
+    borderHover: "hover:border-[#385273]",
+    textMain: "text-[#CFE1F0]",
+    textSub: "text-[#6A86A1]",
+    textSubHover: "hover:text-[#A3BBD1]",
+    textDim: "text-[#455D75]",
+    dateNum: "text-[#2B405C]",
+    dateNumToday: "text-[#6A86A1]",
+    accentBg: "bg-[#111B2B]",
+    accentBgHover: "hover:bg-[#1A2A40]",
+    activeBg: "bg-[#20334C]",
+    activeText: "text-[#FFFFFF]",
+    ring: "ring-[#2B405C]",
+    todayRing: "ring-[#385273]",
+    todayBorder: "border-[#385273]",
+    todayBadge: "bg-[#2B405C] text-[#CFE1F0]",
+    todayStripe: "today-stripe-dark",
+    monthWatermark: "text-[#CFE1F0] opacity-[0.09]",
+    shadow: "shadow-none",
+    shadowLg: "shadow-2xl shadow-black/80",
   };
 }
 

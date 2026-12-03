@@ -135,7 +135,7 @@ export function Sidebar({
             className={`py-1.5 text-[10px] font-bold border flex items-center justify-center gap-2 transition-colors ${
               viewMode === 'SQUARE' 
                 ? `${colors.activeBg} ${colors.borderStrong} ${colors.activeText} shadow-xs` 
-                : `${colors.border} ${theme === 'PEPER' ? 'bg-white' : ''} ${colors.textSub} ${colors.textSubHover}`
+                : `${colors.border} ${theme === 'PEPER' || theme === 'GRAY' ? 'bg-white' : ''} ${colors.textSub} ${colors.textSubHover}`
             }`}>
             <div className="flex flex-wrap w-2 h-2 gap-[1px]">
               <div className="w-[3px] h-[3px] bg-current"></div>
@@ -151,7 +151,7 @@ export function Sidebar({
             className={`py-1.5 text-[10px] font-bold border flex items-center justify-center gap-2 transition-colors ${
               viewMode === 'LIST' 
                 ? `${colors.activeBg} ${colors.borderStrong} ${colors.activeText} shadow-xs` 
-                : `${colors.border} ${theme === 'PEPER' ? 'bg-white' : ''} ${colors.textSub} ${colors.textSubHover}`
+                : `${colors.border} ${theme === 'PEPER' || theme === 'GRAY' ? 'bg-white' : ''} ${colors.textSub} ${colors.textSubHover}`
             }`}>
             <span className="opacity-70">≡</span> LIST
           </button>
@@ -163,9 +163,9 @@ export function Sidebar({
             <span>SHOW LOG TITLES</span>
             <span className={colors.textMain}>{showLogTitles ? 'ON' : 'OFF'}</span>
           </div>
-          <div className={`flex border ${colors.borderStrong} p-0.5`} style={{ backgroundColor: (theme === 'LIGHT' || theme === 'PEPER') ? 'rgba(0,0,0,0.05)' : 'rgba(0,0,0,0.2)' }}>
-            <button onClick={() => setShowLogTitles(true)} className={`flex-1 py-1 text-xs font-bold font-mono tracking-widest ${showLogTitles ? `${colors.activeBg} ${colors.activeText} shadow-sm border ${colors.borderStrong}` : `${theme === 'PEPER' ? 'bg-white' : ''} ${colors.textSub}`}`}>ON</button>
-            <button onClick={() => setShowLogTitles(false)} className={`flex-1 py-1 text-xs font-bold font-mono tracking-widest ${!showLogTitles ? `${colors.activeBg} ${colors.activeText} shadow-sm border ${colors.borderStrong}` : `${theme === 'PEPER' ? 'bg-white' : ''} ${colors.textSub}`}`}>OFF</button>
+          <div className={`flex border ${colors.borderStrong} p-0.5`} style={{ backgroundColor: (theme === 'WHITE' || theme === 'GRAY' || theme === 'PEPER') ? 'rgba(0,0,0,0.05)' : 'rgba(0,0,0,0.2)' }}>
+            <button onClick={() => setShowLogTitles(true)} className={`flex-1 py-1 text-xs font-bold font-mono tracking-widest ${showLogTitles ? `${colors.activeBg} ${colors.activeText} shadow-sm border ${colors.borderStrong}` : `${theme === 'PEPER' || theme === 'GRAY' ? 'bg-white' : ''} ${colors.textSub}`}`}>ON</button>
+            <button onClick={() => setShowLogTitles(false)} className={`flex-1 py-1 text-xs font-bold font-mono tracking-widest ${!showLogTitles ? `${colors.activeBg} ${colors.activeText} shadow-sm border ${colors.borderStrong}` : `${theme === 'PEPER' || theme === 'GRAY' ? 'bg-white' : ''} ${colors.textSub}`}`}>OFF</button>
           </div>
         </div>
       </div>
@@ -181,7 +181,7 @@ export function Sidebar({
             </button>
           )}
           <div className="flex gap-2">
-            <button onClick={onNewFolder} className={`flex-1 border ${colors.border} ${theme === 'PEPER' ? 'bg-white' : ''} py-1.5 text-[10px] ${colors.textSub} ${colors.textSubHover} ${colors.borderHover} transition-colors`}>
+            <button onClick={onNewFolder} className={`flex-1 border ${colors.border} ${theme === 'PEPER' || theme === 'GRAY' ? 'bg-white' : ''} py-1.5 text-[10px] ${colors.textSub} ${colors.textSubHover} ${colors.borderHover} transition-colors`}>
               フォルダーを開く (CONNECT)
             </button>
           </div>
@@ -189,7 +189,7 @@ export function Sidebar({
 
         <button 
           onClick={() => fileInputRef.current?.click()}
-          className={`w-full mt-3 border ${colors.border} ${theme === 'PEPER' ? 'bg-white' : ''} border-dashed py-2 text-[10px] ${colors.textSub} ${colors.accentBgHover} flex flex-col items-center justify-center gap-1 transition-colors`}>
+          className={`w-full mt-3 border ${colors.border} ${theme === 'PEPER' || theme === 'GRAY' ? 'bg-white' : ''} border-dashed py-2 text-[10px] ${colors.textSub} ${colors.accentBgHover} flex flex-col items-center justify-center gap-1 transition-colors`}>
            <span className="font-bold">↓ DIRECTORY IMPORT</span>
            <span className="text-[8px] opacity-70">MEMORY ONLY / iFrame SAFE</span>
         </button>
