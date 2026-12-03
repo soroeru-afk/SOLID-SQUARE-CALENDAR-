@@ -38,11 +38,40 @@ export const LOCAL_EDGE_PRESETS: Record<
   [LOCAL_EDGE_VOICE_IDS.KEITA]: { rate: 1.15, pitch: 0.5, volume: 1.0 },
 };
 
+export function getVoicePreset(voiceId: string): {
+  rate: number;
+  pitch: number;
+  volume: number;
+} {
+  if (LOCAL_EDGE_PRESETS[voiceId]) {
+    return { ...LOCAL_EDGE_PRESETS[voiceId] };
+  }
+  const lower = voiceId.toLowerCase();
+  if (lower.includes("ichiro") || voiceId.includes("一郎")) {
+    return { rate: 2.0, pitch: 1.3, volume: 1.0 };
+  }
+  if (lower.includes("haruka") || voiceId.includes("遥")) {
+    return { rate: 1.6, pitch: 1.4, volume: 1.0 };
+  }
+  return { rate: 1.0, pitch: 1.0, volume: 1.0 };
+}
+
 export function isLocalEdgeVoice(voiceId: string): boolean {
   return (
     voiceId === LOCAL_EDGE_VOICE_IDS.NANAMI ||
     voiceId === LOCAL_EDGE_VOICE_IDS.KEITA
   );
+}
+
+export function getCompactVoiceLabel(voice: TtsVoiceOption): string {
+  if (voice.id === LOCAL_EDGE_VOICE_IDS.NANAMI) return "Nanami";
+  if (voice.id === LOCAL_EDGE_VOICE_IDS.KEITA) return "Keita";
+  const lower = voice.id.toLowerCase();
+  if (lower.includes("ichiro") || voice.id.includes("一郎")) return "Ichiro";
+  if (lower.includes("haruka") || voice.id.includes("遥")) return "Haruka";
+  if (lower.includes("nanami") || voice.id.includes("七海")) return "Nanami (Edge)";
+  if (lower.includes("keita") || voice.id.includes("啓太")) return "Keita (Edge)";
+  return voice.shortLabel || voice.label;
 }
 
 export interface LocalEdgeTtsHealthResult {
@@ -151,6 +180,40 @@ export function splitTextChunksForLocalTts(text: string): string[] {
   }
 
   return rawChunks.filter((chunk) => chunk.trim().length > 0);
+}
+
+export interface TextChunkWithOffset {
+  text: string;
+  startOffset: number;
+  endOffset: number;
+}
+
+export function splitTextChunksWithOffsets(text: string): TextChunkWithOffset[] {
+  const normalized = text.replace(/\r\n/g, "\n");
+  const chunks = splitTextChunksForLocalTts(normalized);
+  const result: TextChunkWithOffset[] = [];
+  let cursor = 0;
+
+  for (const chunk of chunks) {
+    const foundIdx = normalized.indexOf(chunk, cursor);
+    if (foundIdx !== -1) {
+      result.push({
+        text: chunk,
+        startOffset: foundIdx,
+        endOffset: foundIdx + chunk.length,
+      });
+      cursor = foundIdx + chunk.length;
+    } else {
+      const head = chunk.slice(0, Math.min(16, chunk.length));
+      const headIdx = normalized.indexOf(head, cursor);
+      const startOffset = headIdx !== -1 ? headIdx : cursor;
+      const endOffset = Math.min(normalized.length, startOffset + chunk.length);
+      result.push({ text: chunk, startOffset, endOffset });
+      cursor = endOffset;
+    }
+  }
+
+  return result;
 }
 
 // --- Singleton Web Audio Playback Engine ---
@@ -299,6 +362,12 @@ export interface PlayLocalEdgeTtsOptions {
   pitch: number;
   volume: number;
   onStart?: () => void;
+  onChunkStart?: (
+    chunkIndex: number,
+    startOffset: number,
+    endOffset: number,
+  ) => void;
+  onChunkEnd?: (chunkIndex: number, endOffset: number) => void;
   onEnd?: () => void;
   onError?: (error: Error) => void;
 }
@@ -308,7 +377,7 @@ export async function playLocalEdgeTtsQueue(
 ): Promise<void> {
   stopLocalEdgeTts();
 
-  const chunks = splitTextChunksForLocalTts(options.text);
+  const chunks = splitTextChunksWithOffsets(options.text);
   if (chunks.length === 0) {
     options.onEnd?.();
     return;
@@ -335,9 +404,9 @@ export async function playLocalEdgeTtsQueue(
   notifyPlayingState(true);
   options.onStart?.();
 
-  const makeFetchPromise = (chunk: string) =>
+  const makeFetchPromise = (chunkText: string) =>
     fetchAndDecodeChunk(
-      chunk,
+      chunkText,
       options.voice,
       rateStr,
       pitchStr,
@@ -347,7 +416,7 @@ export async function playLocalEdgeTtsQueue(
 
   try {
     let nextBufferPromise: Promise<AudioBuffer> | null = makeFetchPromise(
-      chunks[0],
+      chunks[0].text,
     );
 
     for (let i = 0; i < chunks.length; i += 1) {
@@ -363,13 +432,16 @@ export async function playLocalEdgeTtsQueue(
 
       // Prefetch and decode the next chunk while playing the current one
       if (i + 1 < chunks.length) {
-        const upcoming = makeFetchPromise(chunks[i + 1]);
+        const upcoming = makeFetchPromise(chunks[i + 1].text);
         // Prevent unhandled rejection if playback stops before this chunk is awaited
         upcoming.catch(() => {});
         nextBufferPromise = upcoming;
       } else {
         nextBufferPromise = null;
       }
+
+      const currentChunk = chunks[i];
+      options.onChunkStart?.(i, currentChunk.startOffset, currentChunk.endOffset);
 
       await new Promise<void>((resolve) => {
         if (controller.signal.aborted || sessionId !== currentSessionId) {
@@ -406,6 +478,10 @@ export async function playLocalEdgeTtsQueue(
           finish();
         }
       });
+
+      if (!controller.signal.aborted && sessionId === currentSessionId) {
+        options.onChunkEnd?.(i, currentChunk.endOffset);
+      }
     }
 
     if (sessionId === currentSessionId) {

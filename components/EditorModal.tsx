@@ -12,17 +12,21 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   ChevronsLeft,
   ChevronsRight,
   Play,
   Square,
 } from "lucide-react";
 import {
+  TtsVoiceOption,
   isLocalEdgeVoice,
   isLocalEdgeTtsPlaying,
   playLocalEdgeTtsQueue,
   stopLocalEdgeTts,
   subscribeLocalEdgeTtsState,
+  splitTextChunksWithOffsets,
+  getCompactVoiceLabel,
 } from "@/src/localEdgeTts";
 
 export function EditorModal({
@@ -42,7 +46,9 @@ export function EditorModal({
   speechRate = 2.0,
   speechVolume = 1.0,
   speechPitch = 1.0,
-          onNavigate,
+  ttsVoices = [],
+  onSelectVoice,
+  onNavigate,
   hasPrev,
   hasNext,
 }: any) {
@@ -50,7 +56,16 @@ export function EditorModal({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isEditing, setIsEditing] = useState(log.isNew || false);
 
+  const activeTextRef = useRef<string>("");
+  const resumeOffsetRef = useRef<number>(0);
+  const speechGenRef = useRef<number>(0);
+  const isPlayingRef = useRef<boolean>(false);
+  const isRelayingRef = useRef<boolean>(false);
+  const prevVoiceRef = useRef<string>(speechVoice);
+
   const stopAllSpeech = useCallback(() => {
+    speechGenRef.current += 1;
+    isPlayingRef.current = false;
     if (typeof window !== "undefined" && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
@@ -134,63 +149,160 @@ export function EditorModal({
     }
   }, [isVertical, getScrollEl]);
 
-  // Speech Synthesis & Local Edge-TTS
-  const speakText = useCallback(
-    (text: string) => {
-      stopAllSpeech();
-      if (!text.trim()) return;
+  // Speech Synthesis & Local Edge-TTS (with Relay Playback)
+  const speakFromOffset = useCallback(
+    (
+      offset: number,
+      voiceId: string,
+      rate: number,
+      pitch: number,
+      volume: number,
+    ) => {
+      const remaining = activeTextRef.current.slice(offset);
+      if (!remaining.trim()) {
+        stopAllSpeech();
+        return;
+      }
 
-      if (isLocalEdgeVoice(speechVoice)) {
-        setIsPlaying(true);
+      const gen = ++speechGenRef.current;
+      isRelayingRef.current = true;
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+      stopLocalEdgeTts();
+      isRelayingRef.current = false;
+
+      resumeOffsetRef.current = offset;
+      isPlayingRef.current = true;
+      setIsPlaying(true);
+
+      if (isLocalEdgeVoice(voiceId)) {
         playLocalEdgeTtsQueue({
-          text,
-          voice: speechVoice,
-          rate: speechRate,
-          pitch: speechPitch,
-          volume: speechVolume,
-          onEnd: () => setIsPlaying(false),
+          text: remaining,
+          voice: voiceId,
+          rate,
+          pitch,
+          volume,
+          onChunkStart: (_idx, startOffset) => {
+            if (speechGenRef.current === gen) {
+              resumeOffsetRef.current = offset + startOffset;
+            }
+          },
+          onChunkEnd: (_idx, endOffset) => {
+            if (speechGenRef.current === gen) {
+              resumeOffsetRef.current = offset + endOffset;
+            }
+          },
+          onEnd: () => {
+            if (speechGenRef.current === gen) {
+              isPlayingRef.current = false;
+              setIsPlaying(false);
+            }
+          },
           onError: (err) => {
-            console.error("Local Edge-TTS playback failed:", err);
-            setIsPlaying(false);
+            console.warn("Local Edge-TTS server unreachable:", err.message);
+            if (speechGenRef.current === gen) {
+              isPlayingRef.current = false;
+              setIsPlaying(false);
+            }
           },
         });
         return;
       }
 
       if (typeof window !== "undefined" && window.speechSynthesis) {
-        const utterance = new SpeechSynthesisUtterance(text);
+        const chunks = splitTextChunksWithOffsets(remaining);
+        if (chunks.length === 0) {
+          if (speechGenRef.current === gen) {
+            isPlayingRef.current = false;
+            setIsPlaying(false);
+          }
+          return;
+        }
+
         const voices = window.speechSynthesis.getVoices();
         const selectedVoice =
-          voices.find(
-            (v) => v.name === speechVoice || v.name.includes(speechVoice),
-          ) ||
-          voices.find((v) => {
-            const name = v.name.toLowerCase();
-            if (speechVoice === "Ichiro" && (name.includes("ichiro") || name.includes("一朗"))) return true;
-            if (speechVoice === "Haruka" && (name.includes("haruka") || name.includes("はるか") || name.includes("遥"))) return true;
-            if (speechVoice === "Ayumi" && (name.includes("ayumi") || name.includes("歩"))) return true;
-            if (speechVoice === "Ayaka" && (name.includes("ayaka") || name.includes("彩香"))) return true;
-            return false;
-          }) ||
-          voices.find((v) => v.lang.includes("ja-JP")) ||
-          voices.find((v) => v.lang.startsWith("ja"));
+          voices.find((v) => v.name === voiceId || v.name.includes(voiceId)) ||
+          voices.find((v) => v.lang.includes("ja-JP"));
 
-        if (selectedVoice) {
-          utterance.voice = selectedVoice;
-        }
-        utterance.rate = speechRate;
-        utterance.volume = speechVolume;
-        utterance.pitch = speechPitch;
+        const speakChunkAt = (chunkIdx: number) => {
+          if (speechGenRef.current !== gen) return;
+          if (chunkIdx >= chunks.length) {
+            isPlayingRef.current = false;
+            setIsPlaying(false);
+            return;
+          }
 
-        utterance.onend = () => setIsPlaying(false);
-        utterance.onerror = () => setIsPlaying(false);
+          const chunk = chunks[chunkIdx];
+          resumeOffsetRef.current = offset + chunk.startOffset;
 
-        window.speechSynthesis.speak(utterance);
-        setIsPlaying(true);
+          const utterance = new SpeechSynthesisUtterance(chunk.text);
+          if (selectedVoice) {
+            utterance.voice = selectedVoice;
+          }
+          utterance.rate = rate;
+          utterance.volume = volume;
+          utterance.pitch = pitch;
+
+          utterance.onboundary = (e) => {
+            if (
+              speechGenRef.current === gen &&
+              typeof e.charIndex === "number"
+            ) {
+              resumeOffsetRef.current = offset + chunk.startOffset + e.charIndex;
+            }
+          };
+
+          utterance.onend = () => {
+            if (speechGenRef.current !== gen) return;
+            resumeOffsetRef.current = offset + chunk.endOffset;
+            speakChunkAt(chunkIdx + 1);
+          };
+
+          utterance.onerror = () => {
+            if (speechGenRef.current !== gen) return;
+            isPlayingRef.current = false;
+            setIsPlaying(false);
+          };
+
+          window.speechSynthesis.speak(utterance);
+        };
+
+        speakChunkAt(0);
       }
     },
-    [stopAllSpeech, speechVoice, speechRate, speechPitch, speechVolume],
+    [stopAllSpeech],
   );
+
+  const speakText = useCallback(
+    (text: string) => {
+      const normalized = text.replace(/\r\n/g, "\n");
+      if (!normalized.trim()) {
+        stopAllSpeech();
+        return;
+      }
+      activeTextRef.current = normalized;
+      resumeOffsetRef.current = 0;
+      speakFromOffset(0, speechVoice, speechRate, speechPitch, speechVolume);
+    },
+    [stopAllSpeech, speakFromOffset, speechVoice, speechRate, speechPitch, speechVolume],
+  );
+
+  // Relay playback when voice changes mid-reading (from toolbar dropdown or settings panel)
+  useEffect(() => {
+    if (prevVoiceRef.current === speechVoice) return;
+    prevVoiceRef.current = speechVoice;
+    if (isPlayingRef.current) {
+      const nextOffset = resumeOffsetRef.current;
+      speakFromOffset(
+        nextOffset,
+        speechVoice,
+        speechRate,
+        speechPitch,
+        speechVolume,
+      );
+    }
+  }, [speechVoice, speechRate, speechPitch, speechVolume, speakFromOffset]);
 
   const toggleSpeech = () => {
     if (isPlaying || isLocalEdgeTtsPlaying()) {
@@ -231,7 +343,8 @@ export function EditorModal({
 
   useEffect(() => {
     const unsubscribe = subscribeLocalEdgeTtsState((playing) => {
-      if (!playing && isLocalEdgeVoice(speechVoice)) {
+      if (!playing && !isRelayingRef.current && isLocalEdgeVoice(speechVoice)) {
+        isPlayingRef.current = false;
         setIsPlaying(false);
       }
     });
@@ -853,19 +966,57 @@ export function EditorModal({
 
               <div className={`w-[1px] h-3 ${colors.borderStrong}`}></div>
 
-              {/* Play Button */}
-              <button
-                onClick={toggleSpeech}
-                className={`flex items-center gap-2 ${colors.borderStrong} border px-3 py-0.5 rounded-sm transition-colors ${isPlaying ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
-                title={isPlaying ? "STOP" : "VOICE"}
-              >
-                {isPlaying ? (
-                  <Square size={12} fill="currentColor" />
-                ) : (
-                  <Play size={12} fill="currentColor" />
+              {/* Play Button + Voice Switcher Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={toggleSpeech}
+                  className={`flex items-center gap-2 ${colors.borderStrong} border px-3 py-0.5 rounded-sm transition-colors ${isPlaying ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
+                  title={isPlaying ? "STOP" : "VOICE"}
+                >
+                  {isPlaying ? (
+                    <Square size={12} fill="currentColor" />
+                  ) : (
+                    <Play size={12} fill="currentColor" />
+                  )}
+                  <span>VOICE</span>
+                </button>
+
+                {onSelectVoice && (
+                  <div className="relative flex items-center">
+                    <select
+                      value={speechVoice}
+                      onChange={(e) => onSelectVoice(e.target.value)}
+                      title="読み上げボイスを切り替え（再生中は続きからリレー再生）"
+                      className={`appearance-none ${colors.borderStrong} border pl-2 pr-5 py-0.5 rounded-sm bg-white text-slate-900 text-[10px] font-bold tracking-wider outline-none cursor-pointer transition-colors`}
+                    >
+                      {(ttsVoices || []).map((v: TtsVoiceOption) => (
+                        <option
+                          key={v.id}
+                          value={v.id}
+                          className="bg-slate-900 text-slate-100"
+                        >
+                          {getCompactVoiceLabel(v)}
+                        </option>
+                      ))}
+                      {speechVoice &&
+                        !(ttsVoices || []).some(
+                          (v: TtsVoiceOption) => v.id === speechVoice,
+                        ) && (
+                          <option
+                            value={speechVoice}
+                            className="bg-slate-900 text-slate-100"
+                          >
+                            {speechVoice}
+                          </option>
+                        )}
+                    </select>
+                    <ChevronDown
+                      size={11}
+                      className="absolute right-1.5 text-slate-600 pointer-events-none"
+                    />
+                  </div>
                 )}
-                <span>VOICE</span>
-              </button>
+              </div>
 
               {/* Edit Toggle */}
               <button

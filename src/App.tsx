@@ -18,6 +18,7 @@ import {
   LOCAL_EDGE_VOICE_IDS,
   LOCAL_EDGE_VOICE_OPTIONS,
   LOCAL_EDGE_PRESETS,
+  getVoicePreset,
   LocalEdgeTtsHealthResult,
   isLocalEdgeVoice,
   checkLocalEdgeTtsHealth,
@@ -42,9 +43,11 @@ import {
   Play,
   Square,
   RefreshCw,
+  RotateCcw,
 } from "lucide-react";
 
 const LOCAL_EDGE_PRESET_KEY = "lv_tts_local_edge_preset_v1";
+const TTS_PRESETS_V2_KEY = "lv_tts_presets_v2";
 
 const extractBrowserVoiceOptions = (): TtsVoiceOption[] => {
   if (typeof window === "undefined" || !window.speechSynthesis) return [];
@@ -352,9 +355,11 @@ export default function App() {
         }
       }
 
-      // Apply recommended local Edge-TTS presets once
-      const presetApplied = localStorage.getItem(LOCAL_EDGE_PRESET_KEY);
-      if (!presetApplied) {
+      // Apply recommended local Edge-TTS & Ichiro/Haruka presets once
+      const presetAppliedV1 = localStorage.getItem(LOCAL_EDGE_PRESET_KEY);
+      const presetAppliedV2 = localStorage.getItem(TTS_PRESETS_V2_KEY);
+
+      if (!presetAppliedV1) {
         for (const [voiceId, preset] of Object.entries(LOCAL_EDGE_PRESETS)) {
           if (loadedRates[voiceId] === undefined) loadedRates[voiceId] = preset.rate;
           if (loadedPitches[voiceId] === undefined) loadedPitches[voiceId] = preset.pitch;
@@ -369,10 +374,27 @@ export default function App() {
         }
       }
 
-      const fallbackPreset = LOCAL_EDGE_PRESETS[loadedVoice];
-      const initialRate = loadedRates[loadedVoice] ?? fallbackPreset?.rate ?? 2.0;
-      const initialPitch = loadedPitches[loadedVoice] ?? fallbackPreset?.pitch ?? 1.0;
-      const initialVolume = loadedVolumes[loadedVoice] ?? fallbackPreset?.volume ?? 1.0;
+      if (!presetAppliedV2) {
+        const ichiroPreset = getVoicePreset("Ichiro");
+        const harukaPreset = getVoicePreset("Haruka");
+        loadedRates["Ichiro"] = loadedRates["Ichiro"] ?? ichiroPreset.rate;
+        loadedPitches["Ichiro"] =
+          loadedPitches["Ichiro"] === 1.0 || loadedPitches["Ichiro"] === undefined
+            ? ichiroPreset.pitch
+            : loadedPitches["Ichiro"];
+        loadedVolumes["Ichiro"] = loadedVolumes["Ichiro"] ?? ichiroPreset.volume;
+
+        loadedRates["Haruka"] = loadedRates["Haruka"] ?? harukaPreset.rate;
+        loadedPitches["Haruka"] = loadedPitches["Haruka"] ?? harukaPreset.pitch;
+        loadedVolumes["Haruka"] = loadedVolumes["Haruka"] ?? harukaPreset.volume;
+
+        localStorage.setItem(TTS_PRESETS_V2_KEY, "1");
+      }
+
+      const fallbackPreset = getVoicePreset(loadedVoice);
+      const initialRate = loadedRates[loadedVoice] ?? fallbackPreset.rate;
+      const initialPitch = loadedPitches[loadedVoice] ?? fallbackPreset.pitch;
+      const initialVolume = loadedVolumes[loadedVoice] ?? fallbackPreset.volume;
 
       setVoiceRates(loadedRates);
       setVoicePitches(loadedPitches);
@@ -506,22 +528,60 @@ export default function App() {
     }
   }, [isThemeMenuOpen, settingsTab, runEdgeHealthCheck]);
 
+  useEffect(() => {
+    if (!isLoaded || browserVoiceOptions.length === 0) return;
+    if (!ttsVoices.some((v) => v.id === speechVoice)) {
+      const matched = browserVoiceOptions.find((v) =>
+        v.id.toLowerCase().includes(speechVoice.toLowerCase()),
+      );
+      if (matched) {
+        const preset = getVoicePreset(matched.id);
+        const migratedRate = voiceRates[matched.id] ?? voiceRates[speechVoice] ?? preset.rate;
+        const migratedPitch = voicePitches[matched.id] ?? voicePitches[speechVoice] ?? preset.pitch;
+        const migratedVolume = voiceVolumes[matched.id] ?? voiceVolumes[speechVoice] ?? preset.volume;
+        setVoiceRates((prev) => ({ ...prev, [matched.id]: migratedRate }));
+        setVoicePitches((prev) => ({ ...prev, [matched.id]: migratedPitch }));
+        setVoiceVolumes((prev) => ({ ...prev, [matched.id]: migratedVolume }));
+        setSpeechVoice(matched.id);
+        setSpeechRate(migratedRate);
+        setSpeechPitch(migratedPitch);
+        setSpeechVolume(migratedVolume);
+      }
+    }
+  }, [
+    isLoaded,
+    browserVoiceOptions,
+    ttsVoices,
+    speechVoice,
+    voiceRates,
+    voicePitches,
+    voiceVolumes,
+  ]);
+
+  const handleAudioTestStop = useCallback(() => {
+    stopLocalEdgeTts();
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    setIsAudioTesting(false);
+  }, []);
+
   const handleVoiceChange = useCallback(
     (newVoiceId: string) => {
-      stopLocalEdgeTts();
-      if (typeof window !== "undefined" && window.speechSynthesis) {
-        window.speechSynthesis.cancel();
+      if (newVoiceId === speechVoice) return;
+
+      if (isAudioTesting) {
+        handleAudioTestStop();
       }
-      setIsAudioTesting(false);
 
       const updatedRates = { ...voiceRates, [speechVoice]: speechRate };
       const updatedPitches = { ...voicePitches, [speechVoice]: speechPitch };
       const updatedVolumes = { ...voiceVolumes, [speechVoice]: speechVolume };
 
-      const preset = LOCAL_EDGE_PRESETS[newVoiceId];
-      const nextRate = updatedRates[newVoiceId] ?? preset?.rate ?? 2.0;
-      const nextPitch = updatedPitches[newVoiceId] ?? preset?.pitch ?? 1.0;
-      const nextVolume = updatedVolumes[newVoiceId] ?? preset?.volume ?? 1.0;
+      const preset = getVoicePreset(newVoiceId);
+      const nextRate = updatedRates[newVoiceId] ?? preset.rate;
+      const nextPitch = updatedPitches[newVoiceId] ?? preset.pitch;
+      const nextVolume = updatedVolumes[newVoiceId] ?? preset.volume;
 
       updatedRates[newVoiceId] = nextRate;
       updatedPitches[newVoiceId] = nextPitch;
@@ -535,7 +595,17 @@ export default function App() {
       setSpeechPitch(nextPitch);
       setSpeechVolume(nextVolume);
     },
-    [speechVoice, speechRate, speechPitch, speechVolume, voiceRates, voicePitches, voiceVolumes],
+    [
+      speechVoice,
+      speechRate,
+      speechPitch,
+      speechVolume,
+      voiceRates,
+      voicePitches,
+      voiceVolumes,
+      isAudioTesting,
+      handleAudioTestStop,
+    ],
   );
 
   const handleRateChange = useCallback(
@@ -565,13 +635,50 @@ export default function App() {
     [speechVoice],
   );
 
-  const handleAudioTestStop = useCallback(() => {
-    stopLocalEdgeTts();
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
+  const handleResetCurrentVoice = useCallback(() => {
+    const preset = getVoicePreset(speechVoice);
+    setSpeechRate(preset.rate);
+    setSpeechPitch(preset.pitch);
+    setSpeechVolume(preset.volume);
+    setVoiceRates((prev) => ({ ...prev, [speechVoice]: preset.rate }));
+    setVoicePitches((prev) => ({ ...prev, [speechVoice]: preset.pitch }));
+    setVoiceVolumes((prev) => ({ ...prev, [speechVoice]: preset.volume }));
+    if (isLocalEdgeTtsPlaying()) {
+      updateLocalEdgeTtsVolume(preset.volume);
     }
-    setIsAudioTesting(false);
-  }, []);
+  }, [speechVoice]);
+
+  const handleResetAllVoices = useCallback(() => {
+    const nextRates: Record<string, number> = {};
+    const nextPitches: Record<string, number> = {};
+    const nextVolumes: Record<string, number> = {};
+
+    const allIds = new Set<string>([
+      ...ttsVoices.map((v) => v.id),
+      "Ichiro",
+      "Haruka",
+      speechVoice,
+    ]);
+
+    for (const id of allIds) {
+      const preset = getVoicePreset(id);
+      nextRates[id] = preset.rate;
+      nextPitches[id] = preset.pitch;
+      nextVolumes[id] = preset.volume;
+    }
+
+    const currentPreset = getVoicePreset(speechVoice);
+    setVoiceRates(nextRates);
+    setVoicePitches(nextPitches);
+    setVoiceVolumes(nextVolumes);
+    setSpeechRate(currentPreset.rate);
+    setSpeechPitch(currentPreset.pitch);
+    setSpeechVolume(currentPreset.volume);
+
+    if (isLocalEdgeTtsPlaying()) {
+      updateLocalEdgeTtsVolume(currentPreset.volume);
+    }
+  }, [ttsVoices, speechVoice]);
 
   const handleAudioTestPlay = useCallback(() => {
     handleAudioTestStop();
@@ -1307,7 +1414,7 @@ export default function App() {
                       </option>
                       {FONT_OPTIONS.map((opt) => (
                         <option
-                          key={opt.value}
+                          key={opt.label}
                           value={opt.value}
                           className="bg-slate-900 text-slate-100 py-1"
                           style={{ fontFamily: opt.value }}
@@ -1339,7 +1446,7 @@ export default function App() {
                     >
                       {FONT_OPTIONS.map((opt) => (
                         <option
-                          key={opt.value}
+                          key={opt.label}
                           value={opt.value}
                           className="bg-slate-900 text-slate-100 py-1"
                           style={{ fontFamily: opt.value }}
@@ -1501,7 +1608,7 @@ export default function App() {
                     >
                       {FONT_OPTIONS.map((opt) => (
                         <option
-                          key={opt.value}
+                          key={opt.label}
                           value={opt.value}
                           className="bg-slate-900 text-slate-100 py-1"
                           style={{ fontFamily: opt.value }}
@@ -1812,6 +1919,26 @@ export default function App() {
                     style={sliderStyle}
                   />
                 </div>
+
+                {/* RESET BUTTONS */}
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-dashed border-zinc-700/40">
+                  <button
+                    type="button"
+                    onClick={handleResetCurrentVoice}
+                    className={`w-full py-1.5 px-2.5 text-[10px] font-bold border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} ${colors.textMain} ${colors.accentBgHover} flex items-center justify-center gap-1.5 cursor-pointer transition-colors`}
+                  >
+                    <RotateCcw size={11} />
+                    <span>「{currentVoiceShortLabel}」を初期設定</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetAllVoices}
+                    className={`w-full py-1.5 px-2.5 text-[10px] font-bold border ${colors.borderStrong} ${theme === "PEPER" ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover} flex items-center justify-center gap-1.5 cursor-pointer transition-colors`}
+                  >
+                    <RotateCcw size={11} />
+                    <span>全ボイス初期設定</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1914,6 +2041,8 @@ export default function App() {
             speechRate={speechRate}
             speechVolume={speechVolume}
             speechPitch={speechPitch}
+            ttsVoices={ttsVoices}
+            onSelectVoice={handleVoiceChange}
           />
         );
       })()}
