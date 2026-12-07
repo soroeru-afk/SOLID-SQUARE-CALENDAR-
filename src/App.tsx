@@ -39,6 +39,7 @@ import {
   Palette,
   Maximize,
   Minimize,
+  ExternalLink,
   Check,
   Play,
   Square,
@@ -1182,18 +1183,31 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2 md:gap-4">
-          <button
-            onClick={() => {
-              if (!document.fullscreenElement) {
-                document.documentElement.requestFullscreen().catch(() => {});
-              } else {
-                document.exitFullscreen().catch(() => {});
-              }
-            }}
-            className={`w-6 h-6 flex items-center justify-center border ${colors.border} ${isLightSurfaceTheme ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover} transition-colors`}
-          >
-            {document.fullscreenElement ? <Minimize size={12} /> : <Maximize size={12} />}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <a
+              href={typeof window !== "undefined" ? window.location.href : "/"}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="別ウィンドウ／新しいタブで開く"
+              aria-label="別ウィンドウ／新しいタブで開く"
+              className={`w-6 h-6 flex items-center justify-center border ${colors.border} ${isLightSurfaceTheme ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover} transition-colors cursor-pointer`}
+            >
+              <ExternalLink size={12} />
+            </a>
+            <button
+              onClick={() => {
+                if (!document.fullscreenElement) {
+                  document.documentElement.requestFullscreen().catch(() => {});
+                } else {
+                  document.exitFullscreen().catch(() => {});
+                }
+              }}
+              title="フルスクリーン切り替え"
+              className={`w-6 h-6 flex items-center justify-center border ${colors.border} ${isLightSurfaceTheme ? "bg-white" : ""} ${colors.textSub} ${colors.accentBgHover} transition-colors`}
+            >
+              {document.fullscreenElement ? <Minimize size={12} /> : <Maximize size={12} />}
+            </button>
+          </div>
 
           <div className={`hidden md:flex items-center gap-2 border ${colors.border} ${isLightSurfaceTheme ? "bg-white" : ""} px-2 h-6`}>
              <span className={`text-[10px] font-bold ${controlTextClass} tracking-widest`}>SIZE</span>

@@ -225,9 +225,12 @@ let activeAbortController: AbortController | null = null;
 let activePlaybackResolve: (() => void) | null = null;
 let currentSessionId = 0;
 let playingState = false;
+let pausedState = false;
 let currentVolume = 1.0;
 
 const stateListeners = new Set<(playing: boolean) => void>();
+const pauseStateListeners = new Set<(paused: boolean) => void>();
+let pauseWaitResolvers: Array<() => void> = [];
 
 function notifyPlayingState(next: boolean) {
   if (playingState === next) return;
@@ -241,8 +244,48 @@ function notifyPlayingState(next: boolean) {
   });
 }
 
+function notifyPausedState(next: boolean) {
+  if (pausedState === next) return;
+  pausedState = next;
+  pauseStateListeners.forEach((listener) => {
+    try {
+      listener(next);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+function resolvePauseWaiters() {
+  if (pauseWaitResolvers.length === 0) return;
+  const resolvers = pauseWaitResolvers;
+  pauseWaitResolvers = [];
+  resolvers.forEach((resolve) => {
+    try {
+      resolve();
+    } catch {
+      // ignore
+    }
+  });
+}
+
+async function waitIfPaused(
+  sessionId: number,
+  signal: AbortSignal,
+): Promise<void> {
+  while (pausedState && sessionId === currentSessionId && !signal.aborted) {
+    await new Promise<void>((resolve) => {
+      pauseWaitResolvers.push(resolve);
+    });
+  }
+}
+
 export function isLocalEdgeTtsPlaying(): boolean {
   return playingState;
+}
+
+export function isLocalEdgeTtsPaused(): boolean {
+  return pausedState;
 }
 
 export function subscribeLocalEdgeTtsState(
@@ -252,6 +295,50 @@ export function subscribeLocalEdgeTtsState(
   return () => {
     stateListeners.delete(listener);
   };
+}
+
+export function subscribeLocalEdgeTtsPauseState(
+  listener: (paused: boolean) => void,
+): () => void {
+  pauseStateListeners.add(listener);
+  return () => {
+    pauseStateListeners.delete(listener);
+  };
+}
+
+export async function pauseLocalEdgeTts(): Promise<void> {
+  if (!playingState || pausedState) return;
+  notifyPausedState(true);
+  if (audioContext && audioContext.state === "running") {
+    try {
+      await audioContext.suspend();
+    } catch {
+      // ignore suspend error
+    }
+    if (
+      (!pausedState || !playingState) &&
+      (audioContext.state as AudioContextState) === "suspended"
+    ) {
+      try {
+        await audioContext.resume();
+      } catch {
+        // ignore resume error
+      }
+    }
+  }
+}
+
+export async function resumeLocalEdgeTts(): Promise<void> {
+  if (!playingState || !pausedState) return;
+  notifyPausedState(false);
+  resolvePauseWaiters();
+  if (audioContext && audioContext.state === "suspended") {
+    try {
+      await audioContext.resume();
+    } catch {
+      // ignore resume error
+    }
+  }
 }
 
 function getOrCreateAudioContext(): AudioContext {
@@ -318,7 +405,13 @@ export function stopLocalEdgeTts(): void {
     resolve();
   }
 
+  notifyPausedState(false);
+  resolvePauseWaiters();
   notifyPlayingState(false);
+
+  if (audioContext && audioContext.state === "suspended") {
+    audioContext.resume().catch(() => {});
+  }
 }
 
 async function fetchAndDecodeChunk(
@@ -440,6 +533,22 @@ export async function playLocalEdgeTtsQueue(
         nextBufferPromise = null;
       }
 
+      if (pausedState) {
+        await waitIfPaused(sessionId, controller.signal);
+      }
+
+      if (controller.signal.aborted || sessionId !== currentSessionId) {
+        return;
+      }
+
+      if (!pausedState && ctx.state === "suspended") {
+        try {
+          await ctx.resume();
+        } catch {
+          // ignore
+        }
+      }
+
       const currentChunk = chunks[i];
       options.onChunkStart?.(i, currentChunk.startOffset, currentChunk.endOffset);
 
@@ -486,6 +595,7 @@ export async function playLocalEdgeTtsQueue(
 
     if (sessionId === currentSessionId) {
       activeAbortController = null;
+      notifyPausedState(false);
       notifyPlayingState(false);
       options.onEnd?.();
     }
@@ -499,6 +609,7 @@ export async function playLocalEdgeTtsQueue(
     }
 
     activeAbortController = null;
+    notifyPausedState(false);
     notifyPlayingState(false);
     const errorObj = err instanceof Error ? err : new Error(String(err));
     options.onError?.(errorObj);

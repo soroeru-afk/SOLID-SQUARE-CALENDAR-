@@ -16,6 +16,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Play,
+  Pause,
   Square,
 } from "lucide-react";
 import {
@@ -23,8 +24,11 @@ import {
   isLocalEdgeVoice,
   isLocalEdgeTtsPlaying,
   playLocalEdgeTtsQueue,
+  pauseLocalEdgeTts,
+  resumeLocalEdgeTts,
   stopLocalEdgeTts,
   subscribeLocalEdgeTtsState,
+  subscribeLocalEdgeTtsPauseState,
   splitTextChunksWithOffsets,
   getCompactVoiceLabel,
 } from "@/src/localEdgeTts";
@@ -54,23 +58,28 @@ export function EditorModal({
 }: any) {
   const [content, setContent] = useState(log.content || "");
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [isEditing, setIsEditing] = useState(log.isNew || false);
 
   const activeTextRef = useRef<string>("");
   const resumeOffsetRef = useRef<number>(0);
   const speechGenRef = useRef<number>(0);
   const isPlayingRef = useRef<boolean>(false);
+  const isPausedRef = useRef<boolean>(false);
   const isRelayingRef = useRef<boolean>(false);
   const prevVoiceRef = useRef<string>(speechVoice);
+  const activeVoiceAtPauseRef = useRef<string>(speechVoice);
 
   const stopAllSpeech = useCallback(() => {
     speechGenRef.current += 1;
     isPlayingRef.current = false;
+    isPausedRef.current = false;
     if (typeof window !== "undefined" && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
     stopLocalEdgeTts();
     setIsPlaying(false);
+    setIsPaused(false);
   }, []);
 
   useEffect(() => {
@@ -174,7 +183,9 @@ export function EditorModal({
 
       resumeOffsetRef.current = offset;
       isPlayingRef.current = true;
+      isPausedRef.current = false;
       setIsPlaying(true);
+      setIsPaused(false);
 
       if (isLocalEdgeVoice(voiceId)) {
         playLocalEdgeTtsQueue({
@@ -196,14 +207,18 @@ export function EditorModal({
           onEnd: () => {
             if (speechGenRef.current === gen) {
               isPlayingRef.current = false;
+              isPausedRef.current = false;
               setIsPlaying(false);
+              setIsPaused(false);
             }
           },
           onError: (err) => {
             console.warn("Local Edge-TTS server unreachable:", err.message);
             if (speechGenRef.current === gen) {
               isPlayingRef.current = false;
+              isPausedRef.current = false;
               setIsPlaying(false);
+              setIsPaused(false);
             }
           },
         });
@@ -215,7 +230,9 @@ export function EditorModal({
         if (chunks.length === 0) {
           if (speechGenRef.current === gen) {
             isPlayingRef.current = false;
+            isPausedRef.current = false;
             setIsPlaying(false);
+            setIsPaused(false);
           }
           return;
         }
@@ -229,7 +246,9 @@ export function EditorModal({
           if (speechGenRef.current !== gen) return;
           if (chunkIdx >= chunks.length) {
             isPlayingRef.current = false;
+            isPausedRef.current = false;
             setIsPlaying(false);
+            setIsPaused(false);
             return;
           }
 
@@ -262,7 +281,9 @@ export function EditorModal({
           utterance.onerror = () => {
             if (speechGenRef.current !== gen) return;
             isPlayingRef.current = false;
+            isPausedRef.current = false;
             setIsPlaying(false);
+            setIsPaused(false);
           };
 
           window.speechSynthesis.speak(utterance);
@@ -292,7 +313,7 @@ export function EditorModal({
   useEffect(() => {
     if (prevVoiceRef.current === speechVoice) return;
     prevVoiceRef.current = speechVoice;
-    if (isPlayingRef.current) {
+    if (isPlayingRef.current && !isPausedRef.current) {
       const nextOffset = resumeOffsetRef.current;
       speakFromOffset(
         nextOffset,
@@ -303,6 +324,54 @@ export function EditorModal({
       );
     }
   }, [speechVoice, speechRate, speechPitch, speechVolume, speakFromOffset]);
+
+  const pauseSpeech = useCallback(() => {
+    if (!isPlayingRef.current || isPausedRef.current) return;
+    isPausedRef.current = true;
+    setIsPaused(true);
+    activeVoiceAtPauseRef.current = speechVoice;
+
+    if (isLocalEdgeVoice(speechVoice)) {
+      void pauseLocalEdgeTts();
+    } else {
+      speechGenRef.current += 1;
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    }
+  }, [speechVoice]);
+
+  const resumeSpeech = useCallback(() => {
+    if (!isPlayingRef.current || !isPausedRef.current) return;
+    isPausedRef.current = false;
+    setIsPaused(false);
+
+    if (
+      isLocalEdgeVoice(speechVoice) &&
+      activeVoiceAtPauseRef.current === speechVoice &&
+      isLocalEdgeTtsPlaying()
+    ) {
+      void resumeLocalEdgeTts();
+      return;
+    }
+
+    speakFromOffset(
+      resumeOffsetRef.current,
+      speechVoice,
+      speechRate,
+      speechPitch,
+      speechVolume,
+    );
+  }, [speechVoice, speechRate, speechPitch, speechVolume, speakFromOffset]);
+
+  const togglePauseSpeech = useCallback(() => {
+    if (!isPlayingRef.current) return;
+    if (isPausedRef.current) {
+      resumeSpeech();
+    } else {
+      pauseSpeech();
+    }
+  }, [pauseSpeech, resumeSpeech]);
 
   const toggleSpeech = () => {
     if (isPlaying || isLocalEdgeTtsPlaying()) {
@@ -342,14 +411,27 @@ export function EditorModal({
   }, [isEditing, stopAllSpeech]);
 
   useEffect(() => {
-    const unsubscribe = subscribeLocalEdgeTtsState((playing) => {
+    const unsubscribeState = subscribeLocalEdgeTtsState((playing) => {
       if (!playing && !isRelayingRef.current && isLocalEdgeVoice(speechVoice)) {
         isPlayingRef.current = false;
+        isPausedRef.current = false;
         setIsPlaying(false);
+        setIsPaused(false);
+      }
+    });
+    const unsubscribePause = subscribeLocalEdgeTtsPauseState((paused) => {
+      if (
+        !isRelayingRef.current &&
+        isLocalEdgeVoice(speechVoice) &&
+        isPlayingRef.current
+      ) {
+        isPausedRef.current = paused;
+        setIsPaused(paused);
       }
     });
     return () => {
-      unsubscribe();
+      unsubscribeState();
+      unsubscribePause();
     };
   }, [speechVoice]);
 
@@ -470,6 +552,15 @@ export function EditorModal({
   const panelBgClass = isPaperActive ? "bg-[#FAF6F0]" : colors.panelBg;
   const textMainClass = isPaperActive ? "text-[#181818]" : colors.textMain;
   const textDimClass = isPaperActive ? "text-black/30" : colors.textDim;
+  const controlBoxClass = colors.isDark
+    ? `${colors.panelBg} ${colors.textMain}`
+    : "bg-white";
+  const inactiveButtonClass = colors.isDark
+    ? `${colors.panelBg} ${colors.textSub} ${colors.textSubHover} ${colors.accentBgHover}`
+    : `bg-white ${colors.textSubHover}`;
+  const disabledNavButtonClass = colors.isDark
+    ? `${colors.panelBg} ${colors.textSub} opacity-30 cursor-not-allowed`
+    : "bg-white opacity-30 cursor-not-allowed";
 
   const tableBorderColor = isPaperActive
     ? "border-[#c8c0b2]"
@@ -696,7 +787,7 @@ export function EditorModal({
     if (setEditorTextSize) setEditorTextSize(Math.max(textSize - 2, 8));
   };
 
-  // Handle Ctrl+S and Navigation
+  // Handle Ctrl+S, Space (Pause/Resume), and Navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "s") {
@@ -706,33 +797,71 @@ export function EditorModal({
       if (e.key === "Escape") {
         onClose();
       }
-      
+
+      // Space: Pause/Resume during voice read-aloud (preview mode)
+      if (
+        !isEditing &&
+        (e.code === "Space" || e.key === " ") &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        isPlayingRef.current
+      ) {
+        const target = e.target as HTMLElement | null;
+        const tagName = target?.tagName?.toLowerCase();
+        const isFormInput =
+          tagName === "textarea" ||
+          tagName === "input" ||
+          tagName === "select" ||
+          Boolean(target?.isContentEditable);
+        if (!isFormInput) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) {
+            togglePauseSpeech();
+          }
+          return;
+        }
+      }
+
       // j, k and Home, End navigation when not editing text
       if (!isEditing && e.target instanceof HTMLElement) {
-         const tagName = e.target.tagName.toLowerCase();
-         if (tagName !== "textarea" && tagName !== "input") {
-            if (e.key === "k" && hasNext && onNavigate) {
-               e.preventDefault();
-               onNavigate('NEXT');
-            }
-            if (e.key === "j" && hasPrev && onNavigate) {
-               e.preventDefault();
-               onNavigate('PREV');
-            }
-            if (e.key === "Home") {
-               e.preventDefault();
-               scrollToBeginning();
-            }
-            if (e.key === "End") {
-               e.preventDefault();
-               scrollToEnd();
-            }
-         }
+        const tagName = e.target.tagName.toLowerCase();
+        if (tagName !== "textarea" && tagName !== "input") {
+          if (e.key === "k" && hasNext && onNavigate) {
+            e.preventDefault();
+            onNavigate("NEXT");
+          }
+          if (e.key === "j" && hasPrev && onNavigate) {
+            e.preventDefault();
+            onNavigate("PREV");
+          }
+          if (e.key === "Home") {
+            e.preventDefault();
+            scrollToBeginning();
+          }
+          if (e.key === "End") {
+            e.preventDefault();
+            scrollToEnd();
+          }
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [content, log, handleSave, onClose, isEditing, hasPrev, hasNext, onNavigate, scrollToBeginning, scrollToEnd]);
+  }, [
+    content,
+    log,
+    handleSave,
+    onClose,
+    isEditing,
+    hasPrev,
+    hasNext,
+    onNavigate,
+    scrollToBeginning,
+    scrollToEnd,
+    togglePauseSpeech,
+  ]);
 
   const formattedDate = (() => {
     if (!log.dateStr || log.dateStr.length !== 8) return "";
@@ -773,7 +902,7 @@ export function EditorModal({
             <button
               onClick={onClose}
               title="閉じる"
-              className={`absolute top-3 right-3 z-50 ${colors.borderStrong} border px-1.5 py-0.5 rounded-sm bg-white ${colors.textSubHover} transition-colors flex items-center justify-center cursor-pointer`}
+              className={`absolute top-3 right-3 z-50 ${colors.borderStrong} border px-1.5 py-0.5 rounded-sm ${inactiveButtonClass} transition-colors flex items-center justify-center cursor-pointer`}
             >
               <X size={12} strokeWidth={2.5} />
             </button>
@@ -813,7 +942,7 @@ export function EditorModal({
                 {/* Text Size Controls */}
                 {setEditorTextSize && (
                   <div
-                    className={`flex items-center gap-2 ${colors.borderStrong} border px-2 py-0.5 rounded-sm bg-white`}
+                    className={`flex items-center gap-2 ${colors.borderStrong} border px-2 py-0.5 rounded-sm ${controlBoxClass}`}
                   >
                   <button
                     onClick={decreaseTextSize}
@@ -842,7 +971,7 @@ export function EditorModal({
               <div className="flex items-center gap-2">
                 {setEditorMaxWidth && (
                   <div
-                    className={`flex items-center gap-2 ${colors.borderStrong} border px-2 py-0.5 rounded-sm bg-white`}
+                    className={`flex items-center gap-2 ${colors.borderStrong} border px-2 py-0.5 rounded-sm ${controlBoxClass}`}
                     title="幅"
                   >
                     <span className="opacity-50">W:</span>
@@ -870,7 +999,7 @@ export function EditorModal({
 
                 {setEditorLineHeight && (
                   <div
-                    className={`flex items-center gap-2 ${colors.borderStrong} border px-2 py-0.5 rounded-sm bg-white`}
+                    className={`flex items-center gap-2 ${colors.borderStrong} border px-2 py-0.5 rounded-sm ${controlBoxClass}`}
                     title="行間"
                   >
                     <span className="opacity-50">LH:</span>
@@ -914,21 +1043,21 @@ export function EditorModal({
                 <button
                   onClick={() => setTextAlign("left")}
                   title="左寄せ"
-                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${textAlign === "left" ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
+                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${textAlign === "left" ? colors.activeText + " " + colors.activeBg : inactiveButtonClass}`}
                 >
                   <AlignLeft size={14} strokeWidth={2.5} />
                 </button>
                 <button
                   onClick={() => setTextAlign("center")}
                   title="中央寄せ"
-                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${textAlign === "center" ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
+                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${textAlign === "center" ? colors.activeText + " " + colors.activeBg : inactiveButtonClass}`}
                 >
                   <AlignCenter size={14} strokeWidth={2.5} />
                 </button>
                 <button
                   onClick={() => setTextAlign("right")}
                   title="右寄せ"
-                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${textAlign === "right" ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
+                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${textAlign === "right" ? colors.activeText + " " + colors.activeBg : inactiveButtonClass}`}
                 >
                   <AlignRight size={14} strokeWidth={2.5} />
                 </button>
@@ -941,14 +1070,14 @@ export function EditorModal({
                 <button
                   onClick={() => setIsVertical(false)}
                   title="横書き"
-                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${!isVertical ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
+                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${!isVertical ? colors.activeText + " " + colors.activeBg : inactiveButtonClass}`}
                 >
                   HORIZ
                 </button>
                 <button
                   onClick={() => setIsVertical(true)}
                   title="縦書き"
-                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${isVertical ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
+                  className={`${colors.borderStrong} border px-2 py-0.5 rounded-sm transition-colors ${isVertical ? colors.activeText + " " + colors.activeBg : inactiveButtonClass}`}
                 >
                   VERT
                 </button>
@@ -959,7 +1088,7 @@ export function EditorModal({
               <button
                 onClick={() => setIsPaperMode(!isPaperMode)}
                 title="ペーパーモード"
-                className={`w-[92px] justify-center text-center ${colors.borderStrong} border py-0.5 rounded-sm inline-flex items-center transition-colors ${isPaperMode ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
+                className={`w-[92px] justify-center text-center ${colors.borderStrong} border py-0.5 rounded-sm inline-flex items-center transition-colors ${isPaperMode ? colors.activeText + " " + colors.activeBg : inactiveButtonClass}`}
               >
                 PAPER / {isPaperMode ? "ON" : "OFF"}
               </button>
@@ -969,12 +1098,25 @@ export function EditorModal({
               {/* Play Button + Voice Switcher Dropdown */}
               <div className="flex items-center gap-1.5">
                 <button
-                  onClick={toggleSpeech}
-                  className={`flex items-center gap-2 ${colors.borderStrong} border px-3 py-0.5 rounded-sm transition-colors ${isPlaying ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
-                  title={isPlaying ? "STOP" : "VOICE"}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    toggleSpeech();
+                  }}
+                  className={`flex items-center gap-2 ${colors.borderStrong} border px-3 py-0.5 rounded-sm transition-colors ${isPlaying ? colors.activeText + " " + colors.activeBg : inactiveButtonClass}`}
+                  title={
+                    isPlaying
+                      ? isPaused
+                        ? "一時停止中（Space: 再開 / クリック: 停止）"
+                        : "STOP（Space: 一時停止）"
+                      : "VOICE"
+                  }
                 >
                   {isPlaying ? (
-                    <Square size={12} fill="currentColor" />
+                    isPaused ? (
+                      <Pause size={12} fill="currentColor" />
+                    ) : (
+                      <Square size={12} fill="currentColor" />
+                    )
                   ) : (
                     <Play size={12} fill="currentColor" />
                   )}
@@ -985,9 +1127,12 @@ export function EditorModal({
                   <div className="relative flex items-center">
                     <select
                       value={speechVoice}
-                      onChange={(e) => onSelectVoice(e.target.value)}
+                      onChange={(e) => {
+                        onSelectVoice(e.target.value);
+                        e.currentTarget.blur();
+                      }}
                       title="読み上げボイスを切り替え（再生中は続きからリレー再生）"
-                      className={`appearance-none ${colors.borderStrong} border pl-2 pr-5 py-0.5 rounded-sm bg-white text-slate-900 text-[10px] font-bold tracking-wider outline-none cursor-pointer transition-colors`}
+                      className={`appearance-none ${colors.borderStrong} border pl-2 pr-5 py-0.5 rounded-sm ${colors.isDark ? `${colors.panelBg} ${colors.textMain} ${colors.accentBgHover}` : "bg-white text-slate-900"} text-[10px] font-bold tracking-wider outline-none cursor-pointer transition-colors`}
                     >
                       {(ttsVoices || []).map((v: TtsVoiceOption) => (
                         <option
@@ -1012,7 +1157,7 @@ export function EditorModal({
                     </select>
                     <ChevronDown
                       size={11}
-                      className="absolute right-1.5 text-slate-600 pointer-events-none"
+                      className={`absolute right-1.5 ${colors.isDark ? colors.textSub : "text-slate-600"} pointer-events-none`}
                     />
                   </div>
                 )}
@@ -1031,7 +1176,7 @@ export function EditorModal({
                   }
                 }}
                 title={isEditing ? "プレビュー表示に戻る" : "テキスト編集モードにする"}
-                className={`${colors.borderStrong} border px-3 py-0.5 rounded-sm flex items-center transition-colors ${isEditing ? colors.activeText + " " + colors.activeBg : `bg-white ${colors.textSubHover}`}`}
+                className={`${colors.borderStrong} border px-3 py-0.5 rounded-sm flex items-center transition-colors ${isEditing ? colors.activeText + " " + colors.activeBg : inactiveButtonClass}`}
               >
                 {isEditing ? "VIEW" : "EDIT"}
               </button>
@@ -1040,7 +1185,7 @@ export function EditorModal({
               <button
                 onClick={handleSave}
                 title="保存 (Ctrl+S)"
-                className={`${colors.borderStrong} border px-3 py-0.5 rounded-sm bg-white ${colors.textSubHover} transition-colors flex items-center gap-1`}
+                className={`${colors.borderStrong} border px-3 py-0.5 rounded-sm ${inactiveButtonClass} transition-colors flex items-center gap-1`}
               >
                 <span className="opacity-50">[CTRL+S]</span> SAVE
               </button>
@@ -1054,7 +1199,7 @@ export function EditorModal({
                     onClick={() => hasPrev && onNavigate('PREV')}
                     disabled={!hasPrev}
                     title="古いファイルへ"
-                    className={`${colors.borderStrong} border px-3 py-0.5 rounded-sm flex items-center transition-colors bg-white ${hasPrev ? colors.textSubHover : "opacity-30 cursor-not-allowed"}`}
+                    className={`${colors.borderStrong} border px-3 py-0.5 rounded-sm flex items-center transition-colors ${hasPrev ? inactiveButtonClass : disabledNavButtonClass}`}
                   >
                     PREV
                   </button>
@@ -1062,7 +1207,7 @@ export function EditorModal({
                     onClick={() => hasNext && onNavigate('NEXT')}
                     disabled={!hasNext}
                     title="新しいファイルへ"
-                    className={`${colors.borderStrong} border px-3 py-0.5 rounded-sm flex items-center transition-colors bg-white ${hasNext ? colors.textSubHover : "opacity-30 cursor-not-allowed"}`}
+                    className={`${colors.borderStrong} border px-3 py-0.5 rounded-sm flex items-center transition-colors ${hasNext ? inactiveButtonClass : disabledNavButtonClass}`}
                   >
                     NEXT
                   </button>
