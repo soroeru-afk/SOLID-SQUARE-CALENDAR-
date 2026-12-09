@@ -1,4 +1,4 @@
-export type Theme = "JAPAN" | "WHITE" | "GRAY" | "MONOTONE" | "NAVY" | "PEPER" | "ROSE";
+export type Theme = "JAPAN" | "WHITE" | "GRAY" | "MONOTONE" | "BLACK" | "NAVY" | "PEPER" | "ROSE";
 export type TextSize = "SM" | "MD" | "LG";
 export type FontType = "SANS" | "MONO" | "SERIF";
 
@@ -128,6 +128,38 @@ export function getThemeColors(theme: Theme) {
       monthWatermark: "text-zinc-100 opacity-[0.09]",
       shadow: "shadow-none",
       shadowLg: "shadow-2xl shadow-black",
+    };
+  }
+
+  if (theme === "BLACK") {
+    return {
+      isDark: true,
+      bg: "bg-[#14161a]",
+      bgHover: "hover:bg-[#1c2026]",
+      panelBg: "bg-[#0b0c0d]",
+      itemBg: "bg-[#181b20]",
+      itemBgHover: "hover:bg-[#252932]",
+      border: "border-[#252932]",
+      borderStrong: "border-[#353c48]",
+      borderHover: "hover:border-[#4b5565]",
+      textMain: "text-[#e1e4ea]",
+      textSub: "text-[#7b8494]",
+      textSubHover: "hover:text-[#b8c2d1]",
+      textDim: "text-[#4a5260]",
+      dateNum: "text-[#353c48]",
+      dateNumToday: "text-[#9aa1b0]",
+      accentBg: "bg-[#181b20]",
+      accentBgHover: "hover:bg-[#252932]",
+      activeBg: "bg-[#2b313c]",
+      activeText: "text-white",
+      ring: "ring-[#353c48]",
+      todayRing: "ring-[#4b5565]",
+      todayBorder: "border-[#4b5565]",
+      todayBadge: "bg-[#353c48] text-[#e1e4ea]",
+      todayStripe: "today-stripe-dark",
+      monthWatermark: "text-[#e1e4ea] opacity-[0.09]",
+      shadow: "shadow-none",
+      shadowLg: "shadow-2xl shadow-black/80",
     };
   }
 

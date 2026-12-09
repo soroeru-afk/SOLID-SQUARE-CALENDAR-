@@ -170,6 +170,7 @@ const THEME_OPTIONS: { value: Theme; label: string; swatch: string }[] = [
   { value: "WHITE", label: "WHITE", swatch: "#FFFFFF" },
   { value: "GRAY", label: "GRAY", swatch: "#737373" },
   { value: "MONOTONE", label: "MONO", swatch: "#27272a" },
+  { value: "BLACK", label: "BLACK", swatch: "#252932" },
   { value: "NAVY", label: "NAVY", swatch: "#1c2c40" },
   { value: "PEPER", label: "PAPER", swatch: "#D95430" },
   { value: "ROSE", label: "RED", swatch: "#8a2525" },
@@ -469,6 +470,9 @@ export default function App() {
     switch (theme) {
       case "MONOTONE":
         metaColor = "#000000";
+        break;
+      case "BLACK":
+        metaColor = "#0b0c0d";
         break;
       case "ROSE":
         metaColor = "#080202";
@@ -1109,6 +1113,10 @@ export default function App() {
     sliderBorder = "#3f3f46";
     sliderTrack = "#18181b";
     sliderThumb = "#a1a1aa";
+  } else if (theme === "BLACK") {
+    sliderBorder = "#353c48";
+    sliderTrack = "#181b20";
+    sliderThumb = "#9aa1b0";
   } else if (theme === "JAPAN") {
     sliderBorder = "#cbd5e1";
     sliderTrack = "#e2e8f0";
